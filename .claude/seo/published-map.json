@@ -170,7 +170,9 @@
         "https://www.howardweddingrentals.com/seating-chart-tool",
         "https://www.howardweddingrentals.com/contact"
       ],
-      "linked_from": [],
+      "linked_from": [
+        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas"
+      ],
       "queue_id": null
     },
     {
@@ -283,7 +285,8 @@
       ],
       "linked_from": [
         "https://www.howardweddingrentals.com/blog/wedding-name-tags-vs-place-cards",
-        "https://www.howardweddingrentals.com/blog/wedding-place-cards-meal-choice"
+        "https://www.howardweddingrentals.com/blog/wedding-place-cards-meal-choice",
+        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas"
       ],
       "queue_id": null
     },
@@ -470,7 +473,9 @@
         "https://www.howardweddingrentals.com/seating-chart-tool",
         "https://www.howardweddingrentals.com/contact"
       ],
-      "linked_from": [],
+      "linked_from": [
+        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas"
+      ],
       "queue_id": "kw-013"
     },
     {
@@ -581,7 +586,8 @@
         "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
         "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
-        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas"
       ],
       "queue_id": "kw-017"
     },
@@ -850,6 +856,40 @@
       ],
       "linked_from": [],
       "queue_id": "kw-024"
+    },
+    {
+      "slug": "wedding-reception-layout-ideas",
+      "title": "Wedding Reception Layout Ideas: A Calm Floor Plan Guide",
+      "url": "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas",
+      "pillar_id": "ceremony-planning",
+      "primary_keyword": "wedding reception layout ideas",
+      "secondary_keywords": [
+        "reception layout ideas",
+        "wedding reception floor plan",
+        "wedding reception table layout",
+        "wedding reception seating layout"
+      ],
+      "published_date": "2026-12-06",
+      "last_updated": "2026-12-06",
+      "tags": [
+        "wedding reception layout ideas",
+        "reception floor plan",
+        "reception planning",
+        "seating chart"
+      ],
+      "excerpt": "Wedding reception layout ideas for tables, the dance floor, the head table and the flow of the night, so your floor plan works for every guest.",
+      "links_to": [
+        "https://www.howardweddingrentals.com/blog/wedding-seating-chart-board-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-seating-guide",
+        "https://www.howardweddingrentals.com/services",
+        "https://www.howardweddingrentals.com/blog/table-by-table-wedding-seating-chart",
+        "https://www.howardweddingrentals.com/seating-chart-tool",
+        "https://www.howardweddingrentals.com/blog/wedding-place-cards-guide",
+        "https://www.howardweddingrentals.com/shop",
+        "https://www.howardweddingrentals.com/contact"
+      ],
+      "linked_from": [],
+      "queue_id": "kw-035"
     }
   ]
 }

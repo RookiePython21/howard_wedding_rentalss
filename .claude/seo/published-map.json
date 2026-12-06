@@ -1,6 +1,6 @@
 {
   "_comment": "Single source of truth for all published blog articles. Updated by article-writer Stage 5 after each publish. Used for deduplication in research and internal link suggestions in article writing.",
-  "last_updated": "2026-11-20",
+  "last_updated": "2026-12-06",
   "articles": [
     {
       "slug": "how-much-does-a-church-pew-weigh",
@@ -319,7 +319,8 @@
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-checklist",
         "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
-        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony"
+        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
       ],
       "queue_id": null
     },
@@ -579,7 +580,8 @@
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-checklist",
         "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
-        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony"
+        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
       ],
       "queue_id": "kw-017"
     },
@@ -613,7 +615,8 @@
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-checklist",
         "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
-        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony"
+        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
       ],
       "queue_id": "kw-018"
     },
@@ -743,7 +746,8 @@
         "https://www.howardweddingrentals.com/contact"
       ],
       "linked_from": [
-        "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews"
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
       ],
       "queue_id": "kw-022"
     },
@@ -808,8 +812,44 @@
         "https://www.howardweddingrentals.com/blog/wedding-aisle-ideas",
         "https://www.howardweddingrentals.com/contact"
       ],
-      "linked_from": [],
+      "linked_from": [
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
+      ],
       "queue_id": "kw-034"
+    },
+    {
+      "slug": "small-wedding-ceremony-ideas",
+      "title": "Small Wedding Ceremony Ideas: A Calm Planning Guide",
+      "url": "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
+      "pillar_id": "ceremony-planning",
+      "primary_keyword": "small wedding ceremony ideas",
+      "secondary_keywords": [
+        "small wedding ideas ceremony",
+        "intimate wedding ceremony ideas",
+        "small ceremony ideas",
+        "micro wedding ceremony ideas"
+      ],
+      "published_date": "2026-12-06",
+      "last_updated": "2026-12-06",
+      "tags": [
+        "small wedding ceremony ideas",
+        "intimate wedding",
+        "ceremony planning",
+        "church pews"
+      ],
+      "excerpt": "Small wedding ceremony ideas for the setting, seating, aisle and little moments that make an intimate ceremony feel full, warm and personal.",
+      "links_to": [
+        "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-seating-guide",
+        "https://www.howardweddingrentals.com/services",
+        "https://www.howardweddingrentals.com/blog/church-pew-rental-for-wedding",
+        "https://www.howardweddingrentals.com/blog/wedding-aisle-ideas",
+        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
+        "https://www.howardweddingrentals.com/seating-chart-tool",
+        "https://www.howardweddingrentals.com/contact"
+      ],
+      "linked_from": [],
+      "queue_id": "kw-024"
     }
   ]
 }

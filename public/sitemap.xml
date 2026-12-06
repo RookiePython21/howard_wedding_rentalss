@@ -32,7 +32,7 @@
   </url>
   <url>
     <loc>https://www.howardweddingrentals.com/blog</loc>
-    <lastmod>2026-11-20</lastmod>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -201,6 +201,12 @@
   <url>
     <loc>https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews</loc>
     <lastmod>2026-11-20</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas</loc>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

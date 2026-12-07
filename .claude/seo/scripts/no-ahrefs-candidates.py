@@ -66,10 +66,10 @@ def main():
     ap.add_argument("--apply", nargs="*", default=None, help="keywords (exact) to append to the queue")
     a = ap.parse_args()
 
-    cfg, pillars = json.load(open(CFG)), {p["id"]: p for p in json.load(open(P))["pillars"]}
-    qd = json.load(open(Q)); queue = qd["queue"]
-    pm = json.load(open(MAP))["articles"]
-    run_id = a.run_id or "research-run-%03d" % (len(json.load(open(LOG))["runs"]) + 1)
+    cfg, pillars = json.load(open(CFG, encoding="utf-8")), {p["id"]: p for p in json.load(open(P, encoding="utf-8"))["pillars"]}
+    qd = json.load(open(Q, encoding="utf-8")); queue = qd["queue"]
+    pm = json.load(open(MAP, encoding="utf-8"))["articles"]
+    run_id = a.run_id or "research-run-%03d" % (len(json.load(open(LOG, encoding="utf-8"))["runs"]) + 1)
     gsc, ads = load_csv(a.gsc, ["query", "top queries", "keys"], ["impressions"]), \
         load_csv(a.ads, ["search term", "search_term"], ["impr.", "impressions"])
 
@@ -142,12 +142,12 @@ def main():
             nxt += 1
         queue.sort(key=lambda k: -(k["priority_score"] or 0)) if False else None
         qd["last_updated"] = str(date.today())
-        json.dump(qd, open(Q, "w"), indent=2, ensure_ascii=False)
-        lg = json.load(open(LOG)); lg["runs"].append({"run_id": run_id, "started_at": str(date.today()), "completed_at": str(date.today()), "trigger": "no_ahrefs_rebuild",
+        json.dump(qd, open(Q, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+        lg = json.load(open(LOG, encoding="utf-8")); lg["runs"].append({"run_id": run_id, "started_at": str(date.today()), "completed_at": str(date.today()), "trigger": "no_ahrefs_rebuild",
             "phase_at_time": cfg["phase"]["current"], "pillars_researched": a.pillars.split(","), "raw_keywords_found": len(rows), "keywords_after_guardrail": sum(r["keep"] for r in rows),
             "keywords_added_to_queue": len(a.apply), "sources": ["google_autocomplete"] + (["gsc_csv"] if gsc else []) + (["ads_csv"] if ads else []),
             "notes": "No Ahrefs. GSC and Google Ads pending." if not (gsc or ads) else "No Ahrefs."})
-        json.dump(lg, open(LOG, "w"), indent=2, ensure_ascii=False)
+        json.dump(lg, open(LOG, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         print("applied", len(a.apply))
 
 

@@ -48,3 +48,4 @@ User-agent: YandexBot
 Allow: /
 
 Sitemap: https://www.howardweddingrentals.com/sitemap.xml
+Sitemap: https://www.howardweddingrentals.com/sitemap-posts.xml

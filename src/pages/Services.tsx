@@ -55,8 +55,8 @@ export default function Services() {
   return (
     <div className="min-h-screen flex flex-col">
       <SEO
-        title="Church Pews for Rent: Wedding Pew Rental"
-        description="Wooden church pew rentals for weddings, delivered, set up and picked up, plus chair and table rentals. Howard Wedding Rentals, Owensboro, KY. Get your instant estimate or call."
+        title="Church Pew Rentals | Church Pews for Rent Near Me"
+        description="Church pew rentals for weddings, delivered, set up and picked up within 120 miles of Owensboro, KY, including Nashville. Request a free quote."
         schema={graph(
           localBusinessSchema,
           pewServiceSchema,
@@ -78,13 +78,11 @@ export default function Services() {
               Church Pews for Rent
             </p>
             <h1 className="font-playfair text-4xl sm:text-5xl text-white leading-tight mb-4">
-              Church Pew Rentals for Your Wedding
+              Church Pew Rentals: Church Pews for Rent Near You
             </h1>
             <div className="w-12 h-0.5 bg-[#c9a96e] mx-auto mb-6" />
             <p className="font-raleway text-white/70 text-base max-w-xl mx-auto">
-              Looking for church pews to rent for your wedding? We bring classic wooden pews to your
-              ceremony, set them up, and pick them up after. We also offer chair and table rentals,
-              printed stationery and planning tools.
+              Looking for church pews for rent near you? Howard Wedding Rentals brings classic wooden church pews to your ceremony, sets them up and picks them up after, anywhere within 120 miles of Owensboro, KY, including Nashville. Each pew seats 6-7 adults and we offer up to 14 pews, so you can build a real aisle for your guests. Call or request a free quote.
             </p>
           </div>
         </div>

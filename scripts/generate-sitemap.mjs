@@ -120,6 +120,23 @@ const targets = [path.join(ROOT, 'public', 'sitemap.xml')]
 if (fs.existsSync(path.join(ROOT, 'dist'))) targets.push(path.join(ROOT, 'dist', 'sitemap.xml'))
 for (const t of targets) fs.writeFileSync(t, xml, 'utf8')
 
+// sitemap-posts.xml: /blog plus every post, nothing else (ops to-do #35, 2026-12-07).
+// A never-read sitemap URL forces Google to fetch fresh. sitemap.xml is unchanged.
+const blogIndex = HEAD_ROUTES.find((r) => r.path === '/blog')
+const postsXml =
+  '<?xml version="1.0" encoding="UTF-8"?>\n' +
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+  [
+    staticBlock(blogIndex),
+    ...posts.map((p) =>
+      urlBlock({ loc: `${SITE}/blog/${p.slug}`, lastmod: p.lastmod, changefreq: 'monthly', priority: '0.7' })
+    ),
+  ].join('\n') +
+  '\n</urlset>\n'
+const postTargets = [path.join(ROOT, 'public', 'sitemap-posts.xml')]
+if (fs.existsSync(path.join(ROOT, 'dist'))) postTargets.push(path.join(ROOT, 'dist', 'sitemap-posts.xml'))
+for (const t of postTargets) fs.writeFileSync(t, postsXml, 'utf8')
+
 console.log(
   `[sitemap] ${blocks.length} URLs (${posts.length} posts, newest ${newestPost ?? 'n/a'}) -> ` +
     targets.map((t) => path.relative(ROOT, t)).join(', ')

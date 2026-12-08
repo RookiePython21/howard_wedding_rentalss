@@ -221,6 +221,30 @@
       "notification_sent": true,
       "pushed_to_main": true,
       "notes": "BLOCKED RUN -- no new keyword data available from any source. (1) Ahrefs: subscription-info-limits-and-usage shows the workspace has been downgraded to the Free plan (units_limit_workspace: 0, usage reset 2026-12-19). Every Ahrefs call this run (keywords-explorer-search-suggestions, keywords-explorer-related-terms, serp-overview, management-projects) returned 'Insufficient plan', including GSC access which is gated behind an Ahrefs project. This is a change from research-run-009 (2026-11-08), which ran on an active Ahrefs Lite plan (200k units/mo). (2) Google autocomplete (the no-Ahrefs fallback per research-method-no-ahrefs.md): every request to suggestqueries.google.com was refused by this session's network egress policy with 403 'no rule or network setting allows this host' -- the host is not on this session's outbound allowlist. (3) Google Ads: no MCP tool for Google Ads is available in this session. With all three sources unavailable, no candidate keywords were generated for the four under-served pillars (place-cards, seating-chart-boards, seating-chart-tool, nashville-pew-rentals -- each had fewer than 4 queued entries per the no-Ahrefs cadence rule). Per method doc: 'No third-party volume estimate is used and none is invented,' so zero entries were added rather than guessing. The existing queue (35 entries) was carried forward unchanged, byte-for-byte. ACTION NEEDED from the owner before the next run: (a) reactivate/upgrade the Ahrefs subscription, or (b) add suggestqueries.google.com to this session's network allowlist so the autocomplete fallback can run. Also noted in passing: keyword-queue.json and research-log.json are stored in a legacy Windows-1252 byte encoding (an em-dash character decodes as invalid UTF-8); research-log.json was re-saved as proper UTF-8 by this run when appending this entry (text content unchanged), keyword-queue.json was left untouched since this run made no changes to it."
+    },
+    {
+      "run_id": "research-run-011",
+      "started_at": "2026-12-08T13:05:00Z",
+      "completed_at": "2026-12-08T13:20:00Z",
+      "trigger": "scheduled",
+      "phase_at_time": 1,
+      "pillars_researched": [
+        "place-cards",
+        "seating-chart-boards",
+        "seating-chart-tool",
+        "nashville-pew-rentals",
+        "ceremony-planning"
+      ],
+      "raw_keywords_found": 0,
+      "keywords_after_guardrail": 0,
+      "keywords_after_dedup": 0,
+      "keywords_added_to_queue": 0,
+      "cluster_siblings_updated": 0,
+      "keywords_discarded_low_score": 0,
+      "competitor_domains_identified": [],
+      "notification_sent": true,
+      "pushed_to_main": true,
+      "notes": "BLOCKED RUN -- no new keyword data available from any source, same blockers as research-run-010 (2026-11-22), now confirmed unchanged. (1) Ahrefs: subscription-info-limits-and-usage still shows the workspace on the Free plan (units_limit_workspace: 0, usage reset 2026-12-19) -- not reactivated since the last run. (2) Google autocomplete fallback (per research-method-no-ahrefs.md): a direct request to suggestqueries.google.com was tested this run and confirmed still refused by the session's network egress policy -- HTTP 403 connect_rejected from the agent proxy, 'host not allowed for this session.' Per the proxy's own guidance, a 403 policy denial is reported, not retried or routed around. (3) Google Ads: no MCP tool for Google Ads is available in this session (checked again this run). With all three sources still unavailable, no candidate keywords were generated for the five under-served pillars (place-cards, seating-chart-boards, seating-chart-tool, nashville-pew-rentals, ceremony-planning -- each has fewer than 4 queued entries per the no-Ahrefs cadence rule: place-cards 0, seating-chart-boards 0, seating-chart-tool 0, nashville-pew-rentals 2, ceremony-planning 3). Per method doc: 'No third-party volume estimate is used and none is invented,' so zero entries were added rather than guessing. The existing queue (35 entries) was carried forward unchanged, byte-for-byte -- keyword-queue.json was not rewritten this run since there is nothing to change. Dedup check against published-map.json and src/content/blog/*.md slugs was performed as instructed but is moot with zero raw candidates. ACTION NEEDED from the owner before the next run, unchanged from research-run-010: (a) reactivate/upgrade the Ahrefs subscription (resets 2026-12-19 regardless, but at $0 workspace limit it will stay at 0 units until upgraded), or (b) add suggestqueries.google.com to this session's network allowlist so the autocomplete fallback can run, or (c) wire up a Google Ads MCP connector. This is the second consecutive blocked run; if the next run (2026-12-22) is also blocked, consider pausing the bi-weekly schedule until a data source is restored rather than continuing to report zero every two weeks."
     }
   ]
 }

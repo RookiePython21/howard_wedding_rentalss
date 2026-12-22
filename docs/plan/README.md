@@ -21,7 +21,7 @@ The daily cron job retries mail and catches missed webhooks. Dashboard: `/api/pl
 | `PLAN_CHECKOUT_ENABLED=yes` | Opens checkout. |
 | `PLAN_LIVE_APPROVED=yes` | Lets a live Stripe key take payments. |
 | `PLAN_TAX_ENABLED=yes` | Stripe Tax. Needs registrations in Stripe first. |
-| `VITE_PLAN_EXPERIMENTS` | `result_offer` (kit or planner after the report) or `upgrade_style` (inline or preview). Run one at a time. Off by default. The arm shown is not yet written to events, so add that before running a test. |
+| `VITE_PLAN_EXPERIMENTS` | `result_offer` (kit or planner after the report) or `upgrade_style` (inline or preview). Run one at a time. Off by default. The arm shown is saved with every browser event. |
 
 ## Events (first party, `plan_events`)
 Browser: `landing_view`, `report_start`, `report_complete`, `report_download`, `sample_open`, `offer_view`, `upgrade_click`. Server: `requested_email`, `marketing_opt_in`, `checkout_start`, `payment_confirmed`, `file_open`, `refund`, `delivery_failure`.

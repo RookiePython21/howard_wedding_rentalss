@@ -26,9 +26,9 @@ export function attribution(): Record<string, string> {
 }
 export const prerendering = () => (window as { __PRERENDER__?: boolean }).__PRERENDER__ === true
 export type EventName = 'landing_view' | 'report_start' | 'report_complete' | 'report_download' | 'sample_open' | 'offer_view' | 'upgrade_click'
-export function track(name: EventName, sku?: Tier, variant?: string) {
+export function track(name: EventName, sku?: Tier, arm?: string) {
   if (prerendering() || (navigator.webdriver && !window.location.port)) return // our own build, and bots
-  void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant, route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
+  void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant: arm ?? activeArm(), route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
 }
 
 export interface Me { tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
@@ -58,4 +58,5 @@ export function variant<K extends keyof typeof EXPERIMENTS>(k: K): (typeof EXPER
   const saved = read(L, `hwr_plan_x_${k}`); if (saved && (arms as readonly string[]).includes(saved)) return saved as (typeof arms)[number]
   const v = arms[crypto.getRandomValues(new Uint8Array(1))[0] % arms.length]; write(L, `hwr_plan_x_${k}`, v); return v
 }
+const activeArm = () => (Object.keys(EXPERIMENTS) as (keyof typeof EXPERIMENTS)[]).filter((k) => String(import.meta.env.VITE_PLAN_EXPERIMENTS ?? '').split(',').includes(k)).map((k) => `${k}:${variant(k)}`)[0]
 export function download(name: string, data: BlobPart, type: string) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000) }

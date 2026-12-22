@@ -84,8 +84,8 @@
   "content_cadence": {
     "target_articles_per_week": 2,
     "research_run_interval_days": 14,
-    "last_research_run": "2026-12-08",
-    "next_research_run": "2026-12-22"
+    "last_research_run": "2026-12-22",
+    "next_research_run": "2027-01-05"
   },
   "ahrefs": {
     "competitor_domains": [],

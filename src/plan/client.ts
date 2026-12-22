@@ -12,13 +12,15 @@ export const clearDraft = () => write(L, 'hwr_plan_draft', null)
 export { newDraft }
 
 const KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'angle', 'fbclid', 'campaign_id', 'adset_id', 'ad_id', 'placement']
-/** First eligible click, kept seven days on this device. */
+/** The last paid click counts, for seven days, on this device. */
 export function attribution(): Record<string, string> {
-  try { const o = JSON.parse(read(L, 'hwr_plan_click') ?? 'null'); if (o && Date.now() - o.at < 7 * 864e5) return o.a } catch { /* start fresh */ }
   const q = new URLSearchParams(window.location.search), a: Record<string, string> = {}
   for (const k of KEYS) { const v = q.get(k); if (v) a[k] = v.slice(0, 200) }
-  if (!a.utm_content && !a.fbclid) return {}
+  const saved = (): { at: number; a: Record<string, string> } | null => { try { return JSON.parse(read(L, 'hwr_plan_click') ?? 'null') } catch { return null } }
+  const old = saved()
+  if (!a.utm_content && !a.fbclid) return old && Date.now() - old.at < 7 * 864e5 ? old.a : {}
   a.landing = window.location.pathname
+  if (old && JSON.stringify(old.a) === JSON.stringify(a)) return a // same click, same clock
   write(L, 'hwr_plan_click', JSON.stringify({ at: Date.now(), a }))
   return a
 }

@@ -66,8 +66,8 @@ export async function setup(env: Record<string, string> = {}) {
     return { call, buy, get cookie() { return cookie } }
   }
   const hook = async (type: string, object: any, id?: string) => { const { payload, header } = stripe.signed(type, object, id); return browser().call('POST', 'webhook', payload, { 'stripe-signature': header }) }
-  const complete = async (b: ReturnType<typeof browser>, tier: string, cents: number, email: string) => {
-    const r = await b.buy(tier, cents); if (r.status !== 200) throw new Error(JSON.stringify(r.body))
+  const complete = async (b: ReturnType<typeof browser>, tier: string, cents: number, email: string, extra: any = {}) => {
+    const r = await b.buy(tier, cents, undefined, extra); if (r.status !== 200) throw new Error(JSON.stringify(r.body))
     const s = stripe.pay(r.body.url.split('/').pop(), email); const w = await hook('checkout.session.completed', s); return { s, w, order: s.client_reference_id as string }
   }
   return { db, stripe, deps, browser, hook, complete }

@@ -36,6 +36,6 @@ await click('Download my report'); await wait(2500); await click('Download the n
 t.on('dialog', (d) => d.accept()); await click('Clear my report'); await wait(300); ok((await text()).includes('There is no report saved') && !(await t.evaluate(() => localStorage.hwr_plan_draft)), 'clear removes the draft')
 await t.evaluate(() => localStorage.setItem('hwr_plan_draft', '{"broken":')); await go('/plan/results'); ok((await text()).includes('There is no report saved'), 'damaged draft is handled')
 await go('/plan/access#token=not-a-real-token'); ok(!(await t.evaluate(() => location.href)).includes('token'), 'token leaves the address bar'); ok((await text()).includes('already used or has expired'), 'bad link explained')
-const ev = sent.filter(([u]) => u.includes('/event')); ok(ev.length > 5 && ev.every(([, d]) => !/budget|guests"|25000|@/.test(d)), 'events carry no wedding details'); ok(ev.every(([, d]) => d.includes('"utm_content":"A4"')), 'first ad click is kept')
+const ev = sent.filter(([u]) => u.includes('/event')); ok(ev.length > 5 && ev.every(([, d]) => !/budget|guests"|25000|@/.test(d)), 'events carry no wedding details'); ok(ev.every(([, d]) => d.includes('"utm_content":"A4"')), 'the ad click is remembered')
 const leaks = sent.map(([u]) => u).filter((u) => /\b25000\b|guests=|budget=/.test(u)); ok(!leaks.length, `plan details in a URL: ${leaks[0]?.slice(0, 400)}`)
 await b.close(); console.log(`${n} behavior checks, ${bad} failed`); process.exit(bad ? 1 : 0)

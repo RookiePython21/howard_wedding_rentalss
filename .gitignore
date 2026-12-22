@@ -36,3 +36,6 @@ pnpm-debug.log*
 
 # Sitemap (generated artifact, not tracked in source control)
 public/sitemap.csv
+
+# Vercel link
+.vercel

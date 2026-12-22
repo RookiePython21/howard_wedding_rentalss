@@ -43,10 +43,13 @@ export function Shell({ title, description, noindex, sticky, children }: { title
 export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
   const { me, ready, failed, refresh } = usePlan(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const go = useNavigate(); const q = me.quotes[tier]
   const { pathname } = useLocation()
+  const [early, setEarly] = useState(false) // tapped before the price loaded: carry on once it has, unless a credit changed it
+  useEffect(() => { if (!early || !ready) return; setEarly(false); if (me.checkoutEnabled && !failed && !q.owned && !q.prior) void buy() }, [early, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   if (q.owned) return <Link className={`btn${alt ? ' alt' : ''}`} to="/plan/order">Open my files</Link>
   if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
   if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free report is open now. <Link to="/plan/cost">Build your free report</Link></p>
-  const buy = async () => {
+  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
+  async function buy() {
     setBusy(true); setErr(''); if (q.prior) track('upgrade_click', tier)
     const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution() })
     try {
@@ -56,7 +59,6 @@ export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
     } catch (e) { const x = e as ApiError; if (x.code === 'payment_pending') { go(`/plan/order?order=${x.data.order}`); return } if (x.code === 'price_changed' || x.code === 'already_owned') await refresh(); setErr(x.message) }
     setBusy(false)
   }
-  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || !ready} onClick={buy}>{busy ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
 }
 
 /** Everything a buyer should know before paying. */

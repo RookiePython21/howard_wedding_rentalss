@@ -11,44 +11,67 @@ const stripe = new Stripe(key, { apiVersion: '2024-06-20' })
 const man = JSON.parse(readFileSync(`${files}/manifest.json`, 'utf8'))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const block = ['google-analytics.com', 'googletagmanager.com', 'facebook.net', 'facebook.com'].map((h) => `MAP *.${h} 127.0.0.1`).join(', ')
-const b = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: [`--host-resolver-rules=${block}`] })
+const launch = () => puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: [`--host-resolver-rules=${block}`] })
 let bad = 0
 let n = 0
 const ok = (v, m) => { n++; console.log(v ? 'ok  ' : 'FAIL', m); if (!v) bad++ }
 const ROUTE = { venue: 'venues', planner: 'planner', complete: 'handoff' }
 const INCLUDES = { venue: ['venue'], planner: ['venue', 'planner'], complete: ['venue', 'planner', 'complete'] }
 
-async function pay(t, card, email) {
-  await t.waitForFunction(() => location.host === 'checkout.stripe.com', { timeout: 20000 })
-  await t.waitForSelector('#email, #cardNumber, [data-testid="card-accordion-item-button"]', { timeout: 25000 })
-  if (await t.$('#email')) {
-    const v = await t.$eval('#email', (e) => e.value)
-    if (!v) await t.type('#email', email)
+// Stripe draws parts of its form in frames and changes the markup, so look for each field everywhere.
+async function find(t, sels, ms = 25000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    for (const f of t.frames().filter((x) => !/hcaptcha|pay.google|stripethirdparty|m.stripe|controller|m-outer|payment-request/.test(x.url().split(/[?#]/)[0]))) for (const q of sels) {
+      let e = null
+      try { e = await f.$(q) } catch { /* the frame was replaced */ }
+      if (e && (await e.isVisible().catch(() => false))) return e
+    }
+    await wait(250)
   }
-  if (!(await t.$('#cardNumber'))) await t.$eval('[data-testid="card-accordion-item-button"]', (e) => e.click())
-  await t.waitForSelector('#cardNumber', { visible: true, timeout: 15000 })
+  if (ms > 5000) throw new Error(`not found: ${sels[0]}`)
+  return null
+}
+// Survives the page being swapped out while we look at it.
+async function until(fn, ms, what) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { try { if (await fn()) return } catch { /* mid-navigation */ } await wait(250) }
+  throw new Error(`timed out waiting for ${what}`)
+}
+async function pay(t, card, email) {
+  const t0 = Date.now(); const step = (m) => process.env.SHOTS && console.log('     ', m, Date.now() - t0, 'ms')
+  await until(async () => t.url().startsWith('https://checkout.stripe.com'), 30000, 'Stripe page')
+  await find(t, ['[data-testid="payment-form-submit-button"]', '[data-testid="hosted-payment-submit-button"]', 'button[type=submit]', '::-p-text(Payment method)'], 45000); await wait(1500)
+  step('form ready')
+  const mailBox = await find(t, ['input[name=email]', '#email'], 1500)
+  if (mailBox && !(await mailBox.evaluate((e) => e.value))) { await mailBox.type(email); await t.keyboard.press('Tab') }
+  if (!(await find(t, CARD, 500))) { const c = await find(t, ['[data-testid="card-accordion-item-button"]', '[data-value=card]', '#card-tab', 'input[value=card]', 'button[value=card]', '::-p-text(Card)']); await c.click() }
+  const number = await find(t, CARD)
   const amount = await t.evaluate(() => document.body.innerText.match(/\$\d+\.\d\d/)?.[0])
-  await t.type('#cardNumber', card)
-  await t.type('#cardExpiry', '1234')
-  await t.type('#cardCvc', '123')
-  if (await t.$('#billingName')) await t.type('#billingName', 'Test Buyer')
-  if (await t.$('#billingPostalCode')) await t.type('#billingPostalCode', '42101')
-  const link = await t.$('#enableStripePass')
-  if (link && (await t.$eval('#enableStripePass', (e) => e.checked))) await t.$eval('#enableStripePass', (e) => e.click())
-  await wait(500)
-  await t.$eval('[data-testid="hosted-payment-submit-button"]', (e) => e.click())
+  step('card row open')
+  await number.type(card)
+  await (await find(t, ['input[name=expiry]', 'input[name=cardExpiry]', '#cardExpiry', 'input[autocomplete=cc-exp]'])).type('1234')
+  await (await find(t, ['input[name=cvc]', 'input[name=cardCvc]', '#cardCvc', 'input[autocomplete=cc-csc]'])).type('123')
+  const name = await find(t, ['input[name=billingName]', '#billingName', 'input[autocomplete=ccname]', 'input[autocomplete="billing name"]', 'input[name=name]'], 500); if (name) await name.type('Test Buyer')
+  const zip = await find(t, ['input[name=postalCode]', '#billingPostalCode', 'input[autocomplete*=postal-code]'], 500); if (zip) await zip.type('42101')
+  await number.frame.evaluate(() => { for (const c of document.querySelectorAll('input[type=checkbox]')) if (c.checked) c.click() }) // no saved-card account, which would ask for a phone number
+  step('form filled')
+  await wait(500); if (process.env.SHOTS) await t.screenshot({ path: `${out}/stripe-${card.slice(-4)}.png` })
+  await (await find(t, ['[data-testid="hosted-payment-submit-button"]', '[data-testid="payment-form-submit-button"]', 'button[type=submit]'])).click()
+  if (process.env.SHOTS) for (const k of [4, 12]) { await wait(k * 1000); await t.screenshot({ path: `${out}/after-${k}.png` }).catch(() => undefined); console.log(new URL(t.url()).host, new URL(t.url()).pathname.slice(0, 30)) }
   return amount
 }
+const CARD = ['#cardNumber', 'input[name=number]', 'input[name=cardNumber]', 'input[autocomplete=cc-number]']
 
 async function buy(t, tier, cents, email, name) {
   await t.goto(`${base}/plan/${ROUTE[tier]}?utm_source=meta&utm_content=A4`, { waitUntil: 'load' })
-  await t.waitForSelector('#main-cta .btn:not([disabled])')
+  await t.waitForFunction(() => { const x = document.querySelector('#main-cta .btn'); return x && !x.disabled })
   const label = await t.$eval('#main-cta .btn', (e) => e.textContent)
   ok(label.includes(`$${cents / 100}`), `${name}: button says ${label}`)
   await t.click('#main-cta .btn')
   const amount = await pay(t, '4242424242424242', email)
   ok(amount === `$${(cents / 100).toFixed(2)}`, `${name}: Stripe shows ${amount}`)
-  await t.waitForFunction(() => location.pathname === '/plan/order' && document.querySelector('h1')?.textContent === 'Your files are ready', { timeout: 40000 })
+  await until(async () => t.url().includes('/plan/order') && (await t.$eval('h1', (e) => e.textContent)) === 'Your files are ready', 40000, 'files page')
   return new URL(t.url()).searchParams.get('order')
 }
 
@@ -67,16 +90,19 @@ async function has(t, tier, name) {
 }
 
 async function lane(name, fn) {
-  const c = await b.createBrowserContext()
-  const t = await c.newPage()
+  if (!only.includes(name)) return
+  const b = await launch() // one window each: Stripe's page does not finish drawing in a background tab
+  const [t] = await b.pages()
   await t.setViewport({ width: 1100, height: 900 })
   try { await fn(t) } catch (e) {
     ok(false, `lane ${name}: ${e.message.slice(0, 200)}`)
     await t.screenshot({ path: `${out}/fail-${name}.png` }).catch(() => undefined)
   }
+  await b.close()
 }
 const mail = (k) => `buyer+${k}${Date.now()}@example.com`
 
+const only = process.env.LANES ?? 'ABCD'
 await Promise.all([
   lane('A', async (t) => {
     const m = mail('a')
@@ -99,9 +125,9 @@ await Promise.all([
     ok(status === 401, 'a full refund closes the files')
   }),
   lane('C', async (t) => {
-    await t.goto(`${base}/plan/planner`, { waitUntil: 'load' }); await t.waitForSelector('#main-cta .btn:not([disabled])')
+    await t.goto(`${base}/plan/planner`, { waitUntil: 'load' }); await t.waitForFunction(() => { const x = document.querySelector('#main-cta .btn'); return x && !x.disabled })
     await t.click('#main-cta .btn'); await pay(t, '4000000000000002', mail('c'))
-    await t.waitForFunction(() => /declined/i.test(document.body.innerText), { timeout: 20000 }); ok(true, 'declined card is explained on the Stripe page')
+    await find(t, ['::-p-text(declined)']); ok(true, 'declined card is explained on the Stripe page')
     await t.goto(`${base}/plan/planner?checkout=canceled`, { waitUntil: 'load' }); await wait(800)
     ok(await t.evaluate(async () => (await (await fetch('/api/plan/me')).json()).tier === null), 'declined card unlocks nothing')
     await buy(t, 'planner', 4900, mail('c'), 'planner direct'); await has(t, 'planner', 'planner direct')
@@ -111,6 +137,5 @@ await Promise.all([
     await buy(t, 'venue', 900, m, '$9 kit again'); await buy(t, 'complete', 6000, m, 'kit to bundle'); await has(t, 'complete', 'bundle by upgrade')
   }),
 ])
-await b.close()
 console.log(`${n} purchase checks, ${bad} failed`)
 process.exit(bad ? 1 : 0)

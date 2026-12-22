@@ -1,7 +1,7 @@
 import type { Config } from './config.js'
 import type { Db, Row } from './db.js'
 
-/** Paid click within 7 days before the first order; upgrades stay with that buyer's first creative. */
+/** Last paid click within 7 days before the first order; upgrades stay with that buyer's first creative. */
 export async function adminReport(db: Db, c: Config, spendCents: Record<string, number> = {}) {
   const mode = c.live
   const rows = (await db.query(

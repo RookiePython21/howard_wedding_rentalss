@@ -116,14 +116,14 @@ async function checkout(x: Ctx) {
   if (!isTier(b.tier) || !key) return fail(400, 'bad_request', 'Choose a product and try again.')
   const target: Tier = b.tier
   const { v, headers } = await viewer(x, true)
-  const attribution = { ...cleanAttribution(b.attribution), ...v!.attribution }
+  const attribution = cleanAttribution(b.attribution) // the browser sends the last paid click, for seven days
   const returnPath = safePath(b.returnPath, TIERS[target].route)
 
   type Out = { res: Response } | { o: any; expire: string[] } // eslint-disable-line @typescript-eslint/no-explicit-any
   const out = await x.db.tx<Out>(async (q) => {
     // One checkout at a time per person, so two tabs cannot both spend the same credit.
     await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [v!.customerId ?? v!.hash])
-    if (!Object.keys(v!.attribution).length && Object.keys(attribution).length) await q.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(attribution)])
+    if (Object.keys(attribution).length) await q.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(attribution)])
     const ents = await entitlements(q, v!)
     const quote = quoteFor(target, ownedTier(ents))
     if (quote.owned) return { res: fail(409, 'already_owned', 'You already have this. Open your files instead.', { quote }) }
@@ -148,7 +148,7 @@ async function checkout(x: Ctx) {
       payment_intent_data: { metadata: { app: 'hwr_plan', plan_order_id: id }, description: quote.prior ? `${TIERS[target].name} (upgrade from ${TIERS[quote.prior].name})` : TIERS[target].name },
       automatic_tax: { enabled: x.config.taxEnabled },
       submit_type: 'pay', expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` Your earlier ${(quote.paidCents / 100).toFixed(0)} dollars is already taken off.` : ''}` } },
+      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}` } },
       success_url: `${origin(x)}/plan/order?order=${id}`, cancel_url: `${origin(x)}${returnPath}?checkout=canceled`,
     }
     await q.query(
@@ -270,10 +270,10 @@ async function event(x: Ctx) {
   if (await limited(x.db, 'event', ip(x.req), 200, 3600)) return json({ ok: true, recorded: false })
   const { v, headers } = await viewer(x, true)
   const a = cleanAttribution(b.attribution)
-  if (!Object.keys(v!.attribution).length && Object.keys(a).length) await x.db.query(`update plan_sessions set attribution=$2 where id_hash=$1 and attribution='{}'::jsonb`, [v!.hash, JSON.stringify(a)])
-  const first = Object.keys(v!.attribution).length ? v!.attribution : a
+  if (Object.keys(a).length && JSON.stringify(a) !== JSON.stringify(v!.attribution)) await x.db.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(a)])
+  const click = a
   const variant = typeof b.variant === 'string' ? b.variant.replace(/[^\w:-]/g, '').slice(0, 40) : null
-  await x.db.query(`insert into plan_events(name,session_hash,sku,route,creative,variant,attribution) values($1,$2,$3,$4,$5,$6,$7)`, [b.name, v!.hash, isTier(b.sku) ? b.sku : null, safePath(b.route, '/plan'), first.utm_content ?? null, variant, JSON.stringify(first)])
+  await x.db.query(`insert into plan_events(name,session_hash,sku,route,creative,variant,attribution) values($1,$2,$3,$4,$5,$6,$7)`, [b.name, v!.hash, isTier(b.sku) ? b.sku : null, safePath(b.route, '/plan'), click.utm_content ?? null, variant, JSON.stringify(click)])
   return json({ ok: true, recorded: true }, 200, headers)
 }
 

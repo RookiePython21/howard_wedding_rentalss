@@ -111,8 +111,22 @@ export default function TermsOfService() {
 
             <div className="w-full h-px bg-cream-200" />
 
+            {/* Digital planning shop. Shown with the shop. Owner reviews this wording before launch. */}
+            {import.meta.env.VITE_PLAN_SHOP === 'on' && (
+              <>
+                <div>
+                  <h2 className="font-playfair text-xl text-[#2c1f0e] mb-3">10. Digital planning tools</h2>
+                  <p>
+                    Digital planning files are sold separately from rentals. One purchase covers one wedding, and you may share the files with your partner and the people helping you. Please do not resell or post them. The refund terms for digital files are shown beside the buy button before you pay. The rental cancellation terms above do not apply to them. Reports and workbooks do math on the numbers you enter. They are planning aids, not quotes, and not legal, tax, or financial advice.
+                  </p>
+                </div>
+
+                <div className="w-full h-px bg-cream-200" />
+              </>
+            )}
+
             <div>
-              <h2 className="font-playfair text-xl text-[#2c1f0e] mb-3">10. Contact</h2>
+              <h2 className="font-playfair text-xl text-[#2c1f0e] mb-3">{import.meta.env.VITE_PLAN_SHOP === 'on' ? '11' : '10'}. Contact</h2>
               <p>
                 Questions about these terms? Reach us at{' '}
                 <a href="mailto:contact@howardweddingrentals.com" className="text-[#c9a96e] hover:text-[#a8813e] transition-colors">

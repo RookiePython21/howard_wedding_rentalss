@@ -141,12 +141,13 @@ test('missed webhook is reconciled', async () => {
   const s = await setup(); const r = await s.browser().buy('venue', 900); s.stripe.pay(r.body.url.split('/').pop(), 'z@x.com'); await s.db.query(`update plan_orders set created_at=now()-interval '1 hour'`)
   assert.deepEqual(await reconcile(s.db, s.stripe as any, s.deps.config), { paid: 1 })
 })
-test('events: allow-list only, DNT respected, private fields dropped, first click kept through upgrades', async () => {
+test('events: allow-list only, DNT respected, private fields dropped, last paid click gets the first order and its upgrades', async () => {
   const s = await setup(); const b = s.browser(); assert.equal((await b.call('POST', 'event', { name: 'Purchase' })).status, 400)
   assert.equal((await b.call('POST', 'event', { name: 'landing_view' }, { dnt: '1' })).body.recorded, false)
   await b.call('POST', 'event', { name: 'landing_view', attribution: { utm_content: 'A3', budget: '25000', email: 'q@x.com' } }); await b.call('POST', 'event', { name: 'offer_view', attribution: { utm_content: 'A5' } })
   assert.doesNotMatch(JSON.stringify((await s.db.query(`select * from plan_events`)).rows), /25000|q@x\.com/)
-  await s.complete(b, 'venue', 900, 'v@x.com'); await s.complete(b, 'planner', 4000, 'v@x.com')
+  await b.call('POST', 'event', { name: 'landing_view', attribution: { utm_content: 'A3' } })
+  await s.complete(b, 'venue', 900, 'v@x.com', { attribution: { utm_content: 'A3' } }); await s.complete(b, 'planner', 4000, 'v@x.com', { attribution: { utm_content: 'A4' } }) // a later ad does not take over the buyer
   const a = await b.call('GET', 'admin?format=json&spend_A3=20&spend_A4=10', undefined, { authorization: `Bearer ${'a'.repeat(30)}` }); const [a3] = a.body.creatives.filter((x: any) => x.creative === 'A3'); const [a4] = a.body.creatives.filter((x: any) => x.creative === 'A4')
   assert.deepEqual([a3.buyers, a3.orders, a3.sales, a3.roas, a3.cac], [1, 2, 4900, 2.45, 2000]); assert.equal(a4.cac, null); assert.equal((await b.call('GET', 'admin')).status, 401)
 })

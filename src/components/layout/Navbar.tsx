@@ -23,6 +23,8 @@ const PAGE_LINKS = [
   { label: 'Blog', to: '/blog' },
   { label: 'Shop', to: '/shop' },
   { label: 'Seating Chart Tool', to: '/seating-chart-tool' },
+  // Shown once the digital planning shop is switched on (VITE_PLAN_SHOP=on).
+  ...(import.meta.env.VITE_PLAN_SHOP === 'on' ? [{ label: 'Planning Tools', to: '/plan/cost' }] : []),
 ]
 
 export default function Navbar() {

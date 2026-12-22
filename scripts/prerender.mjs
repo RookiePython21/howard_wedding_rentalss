@@ -78,6 +78,14 @@ const STATIC_ROUTES = [
   '/terms-of-service',
   '/success',
   // Persona ad landers (src/content/personas.ts). noindex, not in the sitemap.
+  // Digital planning shop. noindex until VITE_PLAN_SHOP=on. Results, order and access hold no content here.
+  '/plan/cost',
+  '/plan/venues',
+  '/plan/planner',
+  '/plan/handoff',
+  '/plan/results',
+  '/plan/order',
+  '/plan/access',
   '/pews/backyard-wedding',
   '/pews/outdoor-church-wedding',
   '/pews/for-parents',
@@ -124,6 +132,7 @@ async function run() {
   for (const route of ROUTES) {
     const page = await browser.newPage()
     try {
+      await page.evaluateOnNewDocument(() => { window.__PRERENDER__ = true }) // planning pages skip API calls
       await page.goto(`${base}${route}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
       // Wait until React has mounted real content into #root.
       await page.waitForFunction(
@@ -140,10 +149,16 @@ async function run() {
       // script) inject loaders at runtime; strip them so they are not baked into
       // the static HTML (they re-initialise on the client — baking them would
       // cause a double load, and the pixel config would carry domain=localhost).
-      const html = (await page.content()).replace(
+      let html = (await page.content()).replace(
         /<script[^>]*(googletagmanager\.com|connect\.facebook\.net)[^>]*><\/script>/g,
         ''
       )
+      // Planning pages use the copies of the fonts in /fonts (see src/plan/plan.css).
+      if (route.startsWith('/plan/')) {
+        html = html
+          .replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g, '')
+          .replace('</title>', '</title>' + ['playfair', 'raleway'].map((f) => `<link rel="preload" href="/fonts/${f}-latin.woff2" as="font" type="font/woff2" crossorigin>`).join(''))
+      }
       const outDir = route === '/' ? DIST : path.join(DIST, route)
       fs.mkdirSync(outDir, { recursive: true })
       fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8')

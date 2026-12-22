@@ -102,6 +102,15 @@ export function trackQuoteContact(params: { pews: number; total: number }) {
   trackCustom('quote_contact_submit', { ...params, currency: 'USD', value: params.total }, 'QuoteContactSubmit')
 }
 
+/** Digital planning shop order, live mode only. The server copy sends the same event ID, so Meta counts it once. */
+export function trackPlanPurchase(p: { eventId: string; valueCents: number; sku: string }) {
+  const value = p.valueCents / 100
+  analyticsReady.then((analytics) => {
+    if (analytics) logEvent(analytics, 'purchase', { transaction_id: p.eventId, currency: 'USD', value, items: [{ item_id: p.sku }] })
+  })
+  if (PIXEL_ID) fbq('track', 'Purchase', { currency: 'USD', value, content_ids: [p.sku], content_type: 'product' }, { eventID: p.eventId })
+}
+
 function placementFor(a: HTMLElement): string {
   const explicit = a.closest<HTMLElement>('[data-call-placement]')
   if (explicit) return explicit.dataset.callPlacement as string

@@ -32,6 +32,10 @@ const HEAD_ROUTES = [
   { path: '/table-rentals', changefreq: 'monthly', priority: '0.8' },
   { path: '/shop', changefreq: 'weekly', priority: '0.9' },
   { path: '/seating-chart-tool', changefreq: 'monthly', priority: '0.8' },
+  // Only listed once the digital planning shop is open.
+  ...(process.env.VITE_PLAN_SHOP === 'on' && process.env.VERCEL_ENV === 'production'
+    ? ['/plan/cost', '/plan/venues', '/plan/planner', '/plan/handoff'].map((path) => ({ path, changefreq: 'monthly', priority: '0.7' }))
+    : []),
   { path: '/blog', changefreq: 'weekly', priority: '0.8', lastmodFromPosts: true },
 ]
 

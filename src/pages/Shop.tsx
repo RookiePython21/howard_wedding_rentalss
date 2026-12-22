@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ShoppingBag, Loader2, AlertCircle, Minus, Plus, Upload } from 'lucide-react'
 import Navbar from '../components/layout/Navbar'
 import Footer from '../components/layout/Footer'
@@ -91,6 +92,16 @@ export default function Shop() {
           {PRODUCTS.map((product, idx) => (
             <ProductCard key={product.id} product={product} reversed={idx % 2 === 1} />
           ))}
+          {import.meta.env.VITE_PLAN_SHOP === 'on' && (
+            <div className="border border-cream-200 bg-white rounded-sm p-8 sm:p-12">
+              <p className="font-raleway text-xs tracking-widest uppercase text-[#8d6a2f] mb-3">Digital download</p>
+              <h2 className="font-playfair text-3xl sm:text-4xl text-[#2c1f0e] leading-tight mb-5">Wedding planning tools</h2>
+              <p className="font-raleway text-sm sm:text-base text-[#6b5744] leading-relaxed mb-8 max-w-2xl">
+                Build a free budget report, compare venue quotes, and keep the whole wedding in one workbook. Nothing ships. Use them anywhere.
+              </p>
+              <Link to="/plan/cost" className="btn-gold inline-flex items-center justify-center px-6 py-3 text-sm">See the planning tools</Link>
+            </div>
+          )}
         </div>
       </main>
       <Footer />

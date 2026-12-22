@@ -1,0 +1,124 @@
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { SEO } from '../components/SEO'
+import { buyLabel, creditLine, quoteFor, TIERS, TIER_ORDER, usd, type Tier } from './catalog'
+import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me } from './client'
+import './plan.css'
+
+const DEFAULT: Me = { tier: null, checkoutEnabled: false, testMode: false, mailEnabled: false, refundTerms: null, taxEnabled: false, verifiedEmail: false, supportEmail: 'contact@howardweddingrentals.com', quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, null)])) as Me['quotes'] }
+const Ctx = createContext<{ me: Me; ready: boolean; failed: boolean; refresh: () => Promise<void> }>({ me: DEFAULT, ready: false, failed: false, refresh: async () => undefined })
+export const usePlan = () => useContext(Ctx)
+
+export function Shell({ title, description, noindex, sticky, children }: { title: string; description: string; noindex?: boolean; sticky?: ReactNode; children: ReactNode }) {
+  const [me, setMe] = useState(DEFAULT); const [ready, setReady] = useState(false); const [failed, setFailed] = useState(false)
+  const refresh = useCallback(() => api<Me>('me').then((m) => { setMe(m); setFailed(false) }).catch((e: ApiError) => setFailed(e.code !== 'not_configured')).finally(() => setReady(true)), [])
+  const { pathname } = useLocation()
+  useEffect(() => { if (prerendering()) return; attribution(); void refresh() }, [refresh])
+  useEffect(() => { window.scrollTo(0, 0); track('landing_view') }, [pathname])
+  // A restored tab may hold an old price or an old purchase.
+  useEffect(() => { const f = (e: PageTransitionEvent) => { if (e.persisted) void refresh() }; window.addEventListener('pageshow', f); return () => window.removeEventListener('pageshow', f) }, [refresh])
+  const off = import.meta.env.VITE_PLAN_SHOP !== 'on'
+  return (
+    <Ctx.Provider value={{ me, ready, failed, refresh }}>
+      <SEO title={title} description={description} noindex={noindex || off} />
+      <div className={`plan${sticky ? ' has-sticky' : ''}`}>
+        {ready && me.testMode && <div className="test">Test shop. No real charges.</div>}
+        <header className="top"><div className="wrap">
+          <Link to="/" className="mark">Howard Wedding Rentals</Link>
+          <nav aria-label="Planning tools"><ul>
+            <li><NavLink to="/plan/cost">Free report</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Planner</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
+          </ul></nav>
+        </div></header>
+        <main>{children}</main>
+        <footer className="end"><div className="wrap">
+          <p>Digital planning tools from Howard Wedding Rentals. Use them anywhere. You do not need to rent anything from us.</p>
+          <div className="row"><Link to="/seating-chart-tool">Free seating chart tool</Link><Link to="/plan/access">Find my purchases</Link><Link to="/privacy">Privacy</Link><Link to="/terms-of-service">Terms</Link><a href={`mailto:${me.supportEmail}`}>Get help</a></div>
+        </div></footer>
+        {sticky}
+      </div>
+    </Ctx.Provider>
+  )
+}
+
+export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
+  const { me, ready, failed, refresh } = usePlan(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const go = useNavigate(); const q = me.quotes[tier]
+  const { pathname } = useLocation()
+  if (q.owned) return <Link className={`btn${alt ? ' alt' : ''}`} to="/plan/order">Open my files</Link>
+  if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
+  if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free report is open now. <Link to="/plan/cost">Build your free report</Link></p>
+  const buy = async () => {
+    setBusy(true); setErr(''); if (q.prior) track('upgrade_click', tier)
+    const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution() })
+    try {
+      const r = await send(false).catch((e) => { if (e instanceof ApiError && e.code === 'key_reused') return send(true); throw e })
+      if (r.url.startsWith('/')) { checkoutKey(tier, q.dueCents, true); go(r.url) } else window.location.assign(r.url)
+      return
+    } catch (e) { const x = e as ApiError; if (x.code === 'payment_pending') { go(`/plan/order?order=${x.data.order}`); return } if (x.code === 'price_changed' || x.code === 'already_owned') await refresh(); setErr(x.message) }
+    setBusy(false)
+  }
+  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || !ready} onClick={buy}>{busy ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
+}
+
+/** Everything a buyer should know before paying. */
+export function PurchaseBox({ tier, children }: { tier: Tier; children?: ReactNode }) {
+  const { me } = usePlan(); const q = me.quotes[tier], t = TIERS[tier]; const { pathname } = useLocation()
+  const seen = useRef<HTMLDivElement>(null)
+  useEffect(() => { const n = seen.current; if (!n || !('IntersectionObserver' in window)) return; const o = new IntersectionObserver((e) => { if (e[0].isIntersecting) { track('offer_view', tier); o.disconnect() } }); o.observe(n); return () => o.disconnect() }, [tier])
+  return (
+    <div className="sheet" ref={seen} id={`buy-${tier}`}>
+      <h3>{t.name}</h3><p>{t.summary}</p>
+      <span className="big">{usd(q.owned ? q.totalCents : q.dueCents)}</span>
+      <p>{q.owned ? 'You own this.' : q.prior ? creditLine(q) : `One payment${me.taxEnabled ? ', plus sales tax where it applies' : ''}. No subscription.`}</p>
+      {children}
+      <BuyButton tier={tier} />
+      {!q.owned && !q.prior && <p style={{ marginTop: 14 }}>Bought before? <Link to={`/plan/access?next=${pathname}`}>Restore access</Link> and we take off what you paid.</p>}
+      <details><summary>What you get, and in what format</summary><ul className="plain">{t.formats.map((f) => <li key={f}>{f}</li>)}</ul></details>
+      <details><summary>Before you buy</summary><ul className="plain">
+        <li>Download right after payment. We also email your receipt.</li><li>The workbooks need Microsoft Excel on a computer. PDFs open on any phone.</li><li>For one wedding. Share it with your partner and helpers.</li>
+        <li>{me.refundTerms ? `Refunds: ${me.refundTerms}` : 'Refund terms will be shown here before the shop opens.'}</li><li>Questions: <a href={`mailto:${me.supportEmail}`}>{me.supportEmail}</a></li>
+      </ul></details>
+    </div>
+  )
+}
+
+export function Dialog({ label, title, children, full, variantClass = 'btn alt' }: { label: string; title: string; children: (close: () => void) => ReactNode; full?: { to: string; text: string }; variantClass?: string }) {
+  const ref = useRef<HTMLDialogElement>(null), opener = useRef<HTMLButtonElement>(null), id = useId(); const [open, setOpen] = useState(false)
+  const close = () => ref.current?.close()
+  return <>
+    <button ref={opener} className={variantClass} aria-haspopup="dialog" onClick={() => { ref.current?.showModal(); requestAnimationFrame(() => setTimeout(() => { setOpen(true); document.documentElement.classList.add('plan-dialog'); track('sample_open') })) /* the window appears first, then its contents */ }}>{label}</button>
+    <dialog ref={ref} aria-labelledby={id} onClose={() => { setOpen(false); document.documentElement.classList.remove('plan-dialog'); opener.current?.focus() }} onClick={(e) => { if (e.target === ref.current) close() }}>
+      <div className="dhead"><h2 id={id}>{title}</h2><button className="chip" onClick={close}>Close</button></div>
+      <div className="dbody">{open && children(close)}{full && <p><Link to={full.to} onClick={close}>{full.text}</Link></p>}</div>
+    </dialog>
+  </>
+}
+
+/** Bottom button on phones. Appears only after the main one has scrolled away. */
+export function useSticky(target: string, node: ReactNode): ReactNode {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const n = document.querySelector(target); if (!n) return
+    let past = false
+    const calc = () => { const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? ''); setShow(past && !typing && !document.documentElement.classList.contains('plan-dialog')) }
+    const o = new IntersectionObserver((e) => { past = !e[0].isIntersecting && e[0].boundingClientRect.top < 0; calc() }); o.observe(n)
+    const m = new MutationObserver(calc); m.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    document.addEventListener('focusin', calc); document.addEventListener('focusout', calc)
+    return () => { o.disconnect(); m.disconnect(); document.removeEventListener('focusin', calc); document.removeEventListener('focusout', calc) }
+  }, [target])
+  return show ? <div className="sticky">{node}</div> : null
+}
+
+export const Shot = ({ src, alt, w, h, caption, eager }: { src: string; alt: string; w: number; h: number; caption?: string; eager?: boolean }) => (
+  <figure><div className="scroll" tabIndex={0} role="group" aria-label={`${alt}. Scroll sideways to see it all on a small screen.`}><img className="shot" src={`/plan/${src}`} alt={alt} width={w} height={h} loading={eager ? 'eager' : 'lazy'} decoding="async" /></div>{caption && <figcaption>{caption}</figcaption>}</figure>
+)
+export const Faq = ({ items }: { items: [string, ReactNode][] }) => <section><div className="wrap" style={{ maxWidth: 820 }}><h2>Good questions</h2>{items.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
+export const NumberField = ({ label, value, onChange, hint, money, max = 10_000_000 }: { label: string; value: number | null; onChange: (n: number | null) => void; hint?: string; money?: boolean; max?: number }) => {
+  const id = useId(); const [text, setText] = useState(value === null ? '' : String(value)); const [bad, setBad] = useState(false); const last = useRef(value)
+  useEffect(() => { if (value !== last.current) { last.current = value; setText(value === null ? '' : String(value)); setBad(false) } }, [value])
+  return <div><label htmlFor={id}>{label}{money && <span className="sr"> in dollars</span>}</label>
+    <input id={id} inputMode={money ? 'decimal' : 'numeric'} autoComplete="off" value={text} aria-invalid={bad} aria-describedby={bad || hint ? `${id}h` : undefined} placeholder={money ? '$' : ''} onChange={(e) => {
+      setText(e.target.value); const t = e.target.value.replace(/[$,\s]/g, ''); if (!t) { setBad(false); last.current = null; onChange(null); return }
+      const ok = (money ? /^\d+(\.\d{0,2})?$/ : /^\d+$/).test(t) && Number(t) <= max; setBad(!ok); if (ok) { last.current = Number(t); onChange(Number(t)) }
+    }} />
+    {(bad || hint) && <span id={`${id}h`} className={bad ? 'err' : 'hint'} role={bad ? 'alert' : undefined}>{bad ? `Enter a number from 0 to ${max.toLocaleString('en-US')}.` : hint}</span>}</div>
+}

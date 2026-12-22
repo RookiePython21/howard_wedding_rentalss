@@ -1,0 +1,59 @@
+// Browser-side helpers: saved draft, attribution, first-party events and API calls.
+import { newDraft, parseDraft, type Draft } from './draft'
+import type { OwnedTier, Quote, Tier } from './catalog'
+
+const read = (s: () => Storage, k: string) => { try { return s().getItem(k) } catch { return null } }
+const write = (s: () => Storage, k: string, v: string | null) => { try { if (v === null) s().removeItem(k); else s().setItem(k, v) } catch { /* storage blocked */ } }
+const L = () => window.localStorage, S = () => window.sessionStorage
+
+export const loadDraft = (): Draft | null => { try { return parseDraft(JSON.parse(read(L, 'hwr_plan_draft') ?? 'null')) } catch { return null } }
+export const saveDraft = (d: Draft) => write(L, 'hwr_plan_draft', JSON.stringify({ ...d, updatedAt: new Date().toISOString() }))
+export const clearDraft = () => write(L, 'hwr_plan_draft', null)
+export { newDraft }
+
+const KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'angle', 'fbclid', 'campaign_id', 'adset_id', 'ad_id', 'placement']
+/** First eligible click, kept seven days on this device. */
+export function attribution(): Record<string, string> {
+  try { const o = JSON.parse(read(L, 'hwr_plan_click') ?? 'null'); if (o && Date.now() - o.at < 7 * 864e5) return o.a } catch { /* start fresh */ }
+  const q = new URLSearchParams(window.location.search), a: Record<string, string> = {}
+  for (const k of KEYS) { const v = q.get(k); if (v) a[k] = v.slice(0, 200) }
+  if (!a.utm_content && !a.fbclid) return {}
+  a.landing = window.location.pathname
+  write(L, 'hwr_plan_click', JSON.stringify({ at: Date.now(), a }))
+  return a
+}
+export const prerendering = () => (window as { __PRERENDER__?: boolean }).__PRERENDER__ === true
+export type EventName = 'landing_view' | 'report_start' | 'report_complete' | 'report_download' | 'sample_open' | 'offer_view' | 'upgrade_click'
+export function track(name: EventName, sku?: Tier, variant?: string) {
+  if (prerendering() || (navigator.webdriver && !window.location.port)) return // our own build, and bots
+  void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant, route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
+}
+
+export interface Me { tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
+export interface FileRow { id: string; tier: Tier; name: string; label: string; size: number; version: string; url: string }
+export interface OrderInfo { order: string; status: string; tier: Tier; prior: OwnedTier; subtotalCents: number; taxCents: number; paidCents: number; purchase: null | { eventId: string; valueCents: number; sku: Tier } }
+export class ApiError extends Error { constructor(public status: number, public code: string, message: string, public data: any) { super(message) } } // eslint-disable-line @typescript-eslint/no-explicit-any
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  let r: Response
+  try { r = await fetch(`/api/plan/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) } catch { throw new ApiError(0, 'offline', 'We could not connect. Check your internet and try again.', null) }
+  const d = await r.json().catch(() => null)
+  if (!r.ok || !d) throw new ApiError(r.status, d?.code ?? 'server', d?.message ?? 'Something went wrong on our side. Please try again.', d)
+  return d as T
+}
+/** The same key is reused until the choice or price changes, so a double click is one order. */
+export function checkoutKey(tier: Tier, cents: number, fresh = false): string {
+  const k = `hwr_plan_key_${tier}_${cents}`; let v = fresh ? null : read(S, k)
+  if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join(''); write(S, k, v) }
+  return v
+}
+export const hiddenOffer = (t: Tier) => read(S, `hwr_plan_no_${t}`) === '1'
+export const hideOffer = (t: Tier) => write(S, `hwr_plan_no_${t}`, '1')
+
+/** Experiments are off. Turn one on by listing it in VITE_PLAN_EXPERIMENTS; run one at a time. */
+export const EXPERIMENTS = { result_offer: ['kit', 'planner'], upgrade_style: ['inline', 'preview'] } as const
+export function variant<K extends keyof typeof EXPERIMENTS>(k: K): (typeof EXPERIMENTS)[K][number] {
+  const arms = EXPERIMENTS[k]; if (!String(import.meta.env.VITE_PLAN_EXPERIMENTS ?? '').split(',').includes(k)) return arms[0]
+  const saved = read(L, `hwr_plan_x_${k}`); if (saved && (arms as readonly string[]).includes(saved)) return saved as (typeof arms)[number]
+  const v = arms[crypto.getRandomValues(new Uint8Array(1))[0] % arms.length]; write(L, `hwr_plan_x_${k}`, v); return v
+}
+export function download(name: string, data: BlobPart, type: string) { const u = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000) }

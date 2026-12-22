@@ -2,6 +2,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "redirects": [
+    { "source": "/plan", "destination": "/plan/cost", "permanent": false },
     {
       "source": "/(.*)",
       "has": [{ "type": "host", "value": "howardweddingrentals.com" }],
@@ -9,7 +10,16 @@
       "permanent": true
     }
   ],
+  "crons": [{ "path": "/api/plan/cron", "schedule": "0 14 * * *" }],
   "headers": [
+    {
+      "source": "/plan/(results|order|access)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
     {
       "source": "/pews/(.*)",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]

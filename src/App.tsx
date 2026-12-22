@@ -29,6 +29,7 @@ import BlogPost from './pages/BlogPost'
 import PersonaLander from './pages/PersonaLander'
 import { personas } from './content/personas'
 import { graph, localBusinessSchema, pewServiceSchema, faqPageSchema } from './content/seoSchema'
+import PlanEntry from './plan/PlanEntry'
 
 function Home() {
   return (
@@ -87,7 +88,9 @@ export default function App() {
         {personas.map((p) => (
           <Route key={p.key} path={p.path} element={<PersonaLander persona={p} />} />
         ))}
+        <Route path="/plan/*" element={<PlanEntry />} />
       </Routes>
+
     </BrowserRouter>
   )
 }

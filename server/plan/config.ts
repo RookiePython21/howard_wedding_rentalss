@@ -1,0 +1,28 @@
+// Every setting the planning shop reads. Names only live here and in docs/plan/SETUP.md.
+export function config(env: NodeJS.ProcessEnv = process.env) {
+  const stripeKey = env.PLAN_STRIPE_SECRET_KEY ?? ''
+  const live = stripeKey.startsWith('sk_live_') || stripeKey.startsWith('rk_live_')
+  return {
+    stripeKey, live,
+    webhookSecret: env.PLAN_STRIPE_WEBHOOK_SECRET ?? '',
+    databaseUrl: env.PLAN_DATABASE_URL ?? '',
+    signingSecret: env.PLAN_SIGNING_SECRET ?? '',
+    adminToken: env.PLAN_ADMIN_TOKEN ?? '',
+    cronSecret: env.CRON_SECRET ?? '',
+    origin: (env.PLAN_ORIGIN ?? '').replace(/\/$/, ''),
+    // Checkout stays off until switched on, and a live key also needs the owner's sign-off on
+    // refund terms, tax and licence (PLAN_LIVE_APPROVED=yes).
+    checkoutEnabled: env.PLAN_CHECKOUT_ENABLED === 'yes' && (!live || env.PLAN_LIVE_APPROVED === 'yes'),
+    taxEnabled: env.PLAN_TAX_ENABLED === 'yes',
+    refundTerms: env.PLAN_REFUND_TERMS ?? '',
+    mailKey: env.PLAN_RESEND_API_KEY ?? '',
+    mailFrom: env.PLAN_MAIL_FROM ?? '',
+    postalAddress: env.PLAN_POSTAL_ADDRESS ?? '',
+    supportEmail: env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
+    followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',
+    metaPixelId: env.VITE_META_PIXEL_ID ?? '',
+    metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',
+    retentionDays: 7,
+  }
+}
+export type Config = ReturnType<typeof config>

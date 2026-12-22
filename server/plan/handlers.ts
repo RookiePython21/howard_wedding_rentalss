@@ -1,0 +1,331 @@
+// All /api/plan/* routes as Web-standard handlers, so Vercel, local dev and the tests run the same code.
+import Stripe from 'stripe'
+import type { Config } from './config.js'
+import type { Db, Q } from './db.js'
+import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, upsertCustomer, type StripeLike, type Viewer } from './orders.js'
+import { cleanAttribution, cleanEmail, newId, newToken, readCookie, safeEqual, safePath, setCookie, sha, sign, unsign } from './security.js'
+import { drainMail, enqueue } from './mail.js'
+import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, queueFollowups } from './followups.js'
+import { adminPage, adminReport } from './admin.js'
+import { CURRENCY, includedTiers, isTier, quoteFor, TIERS, type Tier } from '../../src/plan/catalog.js'
+import { parseDraft } from '../../src/plan/draft.js'
+
+export interface Deps { db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
+type Ctx = Deps & { req: Request; url: URL }
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex', ...headers } })
+const fail = (status: number, code: string, message: string, extra: object = {}) => json({ code, message, ...extra }, status)
+
+async function body(req: Request, max = 100_000): Promise<Record<string, any>> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const raw = await req.text()
+  if (raw.length > max) throw new RangeError('too large')
+  const v = JSON.parse(raw || '{}')
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+}
+
+async function limited(q: Q, name: string, who: string, max: number, seconds: number): Promise<boolean> {
+  const r = await q.query(
+    `insert into plan_rate_limits(bucket,count,resets_at) values($1,1,now()+make_interval(secs=>$2))
+     on conflict(bucket) do update set count=case when plan_rate_limits.resets_at<now() then 1 else plan_rate_limits.count+1 end,
+       resets_at=case when plan_rate_limits.resets_at<now() then now()+make_interval(secs=>$2) else plan_rate_limits.resets_at end returning count`,
+    [`${name}:${sha(who)}`, seconds])
+  return r.rows[0].count > max
+}
+const ip = (req: Request) => (req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? 'local').trim()
+
+async function viewer(x: Ctx, create: boolean): Promise<{ v: Viewer | null; headers: Record<string, string> }> {
+  let token = readCookie(x.req)
+  const load = async (h: string) => (await x.db.query(`select s.*, c.email from plan_sessions s left join plan_customers c on c.id=s.customer_id where s.id_hash=$1`, [h])).rows[0]
+  let row = token ? await load(sha(token)) : undefined
+  if (row) return { v: { hash: row.id_hash, customerId: row.customer_id, email: row.email, attribution: row.attribution }, headers: {} }
+  if (!create) return { v: null, headers: {} }
+  token = newToken()
+  await x.db.query(`insert into plan_sessions(id_hash) values($1)`, [sha(token)])
+  row = await load(sha(token))
+  return { v: { hash: row!.id_hash, customerId: null, email: null, attribution: {} }, headers: { 'Set-Cookie': setCookie(token, origin(x).startsWith('https:')) } }
+}
+const origin = (x: Ctx) => x.config.origin || x.url.origin
+
+const publicOrder = (o: any) => ({ order: o.id, status: o.status, tier: o.target, prior: o.prior, subtotalCents: o.subtotal_cents, taxCents: o.tax_cents, paidCents: o.paid_cents, refundedCents: o.refunded_cents, paidAt: o.paid_at }) // eslint-disable-line @typescript-eslint/no-explicit-any
+
+// ---- GET ------------------------------------------------------------------------------------
+async function me(x: Ctx) {
+  const { v, headers } = await viewer(x, false)
+  const tier = v ? ownedTier(await entitlements(x.db, v)) : null
+  return json({
+    tier, verifiedEmail: !!v?.customerId, checkoutEnabled: x.config.checkoutEnabled, testMode: !x.config.live, mailEnabled: !!(x.config.mailKey && x.config.mailFrom),
+    refundTerms: x.config.refundTerms || null, taxEnabled: x.config.taxEnabled, supportEmail: x.config.supportEmail,
+    quotes: Object.fromEntries((Object.keys(TIERS) as Tier[]).map((t) => [t, quoteFor(t, tier)])),
+  }, 200, headers)
+}
+
+async function order(x: Ctx) {
+  const { v } = await viewer(x, false)
+  const id = x.url.searchParams.get('order') ?? ''
+  const o = v && (await x.db.query(`select * from plan_orders where id=$1 and (session_hash=$2 or ($3::text is not null and customer_id=$3))`, [id, v.hash, v.customerId])).rows[0]
+  if (!o) return fail(404, 'not_found', 'We could not find that order in this browser. Use “Find my purchases” to sign in by email.')
+  let status = o.status
+  // The webhook is the main path. If it is late, look the session up directly rather than trust the redirect.
+  if (['open', 'processing'].includes(status) && o.checkout_id && !(await limited(x.db, 'order-check', o.id, 20, 600))) {
+    await applySession(x.db, x.stripe, x.config, o.checkout_id).catch(() => undefined)
+  }
+  const fresh = (await x.db.query(`select * from plan_orders where id=$1`, [o.id])).rows[0]
+  status = fresh.status
+  // The browser Purchase event may fire once per live order; the server copy uses the same event ID.
+  let purchase = null
+  if (status === 'paid' && fresh.livemode && !fresh.browser_reported_at) {
+    const claimed = await x.db.query(`update plan_orders set browser_reported_at=now() where id=$1 and browser_reported_at is null returning id`, [o.id])
+    if (claimed.rows.length) purchase = { eventId: o.id, valueCents: fresh.subtotal_cents, currency: 'USD', sku: fresh.target }
+  }
+  return json({ ...publicOrder(fresh), purchase })
+}
+
+async function files(x: Ctx) {
+  const { v } = await viewer(x, false)
+  const ents = v ? await entitlements(x.db, v) : []
+  const tier = ownedTier(ents)
+  if (!v || !tier) return fail(401, 'sign_in', 'No purchases found in this browser.')
+  const best = ents.find((e) => e.tier === tier)!
+  const rows = (await x.db.query(`select id,tier,version,sha256,name,label,mime,size from plan_files where active and tier = any($1::text[]) order by sort,name`, [includedTiers(tier)])).rows
+  const exp = Date.now() + 10 * 60_000
+  return json({ tier, files: rows.map((f) => ({ ...f, url: `/api/plan/download?t=${sign({ f: f.id, o: best.order_id, s: v.hash, exp }, x.config.signingSecret)}` })), expiresAt: new Date(exp).toISOString() })
+}
+
+async function download(x: Ctx) {
+  const t = unsign<{ f: string; o: string; s: string; exp: number }>(x.url.searchParams.get('t') ?? '', x.config.signingSecret)
+  if (!t?.f) return fail(403, 'expired', 'This download link has expired. Go back to your files for a fresh one.')
+  if (await limited(x.db, 'download', t.s, 120, 3600)) return fail(429, 'slow_down', 'Too many downloads. Please try again in an hour.')
+  const ent = (await x.db.query(`select tier from plan_entitlements where order_id=$1 and status='active'`, [t.o])).rows[0] // refunds take effect immediately
+  const f = (await x.db.query(`select * from plan_files where id=$1 and active`, [t.f])).rows[0]
+  if (!ent || !f || !includedTiers(ent.tier).includes(f.tier)) return fail(403, 'no_access', 'This file is not part of an active purchase.')
+  await x.db.query(`insert into plan_downloads(file_id,order_id,session_hash) values($1,$2,$3)`, [f.id, t.o, t.s])
+  await x.db.query(`insert into plan_events(name,session_hash,order_id,sku) values('file_open',$1,$2,$3)`, [t.s, t.o, f.tier])
+  const bytes = new Uint8Array(f.body)
+  return new Response(new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += 65536) c.enqueue(bytes.subarray(i, i + 65536)); c.close() } }), {
+    headers: { 'Content-Type': f.mime, 'Content-Length': String(bytes.length), 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
+  })
+}
+
+// ---- POST -----------------------------------------------------------------------------------
+async function checkout(x: Ctx) {
+  if (await limited(x.db, 'checkout', ip(x.req), 15, 600)) return fail(429, 'slow_down', 'Too many tries. Please wait a few minutes.')
+  if (!x.config.checkoutEnabled) return fail(503, 'closed', 'Checkout is not open yet.')
+  const b = await body(x.req)
+  const key = typeof b.idempotencyKey === 'string' && /^[\w-]{16,64}$/.test(b.idempotencyKey) ? b.idempotencyKey : null
+  if (!isTier(b.tier) || !key) return fail(400, 'bad_request', 'Choose a product and try again.')
+  const target: Tier = b.tier
+  const { v, headers } = await viewer(x, true)
+  const attribution = { ...cleanAttribution(b.attribution), ...v!.attribution }
+  const returnPath = safePath(b.returnPath, TIERS[target].route)
+
+  type Out = { res: Response } | { o: any; expire: string[] } // eslint-disable-line @typescript-eslint/no-explicit-any
+  const out = await x.db.tx<Out>(async (q) => {
+    // One checkout at a time per person, so two tabs cannot both spend the same credit.
+    await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [v!.customerId ?? v!.hash])
+    if (!Object.keys(v!.attribution).length && Object.keys(attribution).length) await q.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(attribution)])
+    const ents = await entitlements(q, v!)
+    const quote = quoteFor(target, ownedTier(ents))
+    if (quote.owned) return { res: fail(409, 'already_owned', 'You already have this. Open your files instead.', { quote }) }
+    if (b.expectedCents !== quote.dueCents) return { res: fail(409, 'price_changed', 'The price for you has changed. Please check it and continue.', { quote }) }
+    const same = (await q.query(`select * from plan_orders where session_hash=$1 and idempotency_key=$2`, [v!.hash, key])).rows[0]
+    if (same) {
+      if (same.target !== target || same.subtotal_cents !== quote.dueCents) return { res: fail(409, 'key_reused', 'Please try again.') }
+      if (!['creating', 'open'].includes(same.status)) return { res: json({ url: `/plan/order?order=${same.id}` }) }
+      return { o: same, expire: [] }
+    }
+    const pending = (await q.query(`select * from plan_orders where status in ('creating','open','processing') and created_at > now() - interval '24 hours' and (session_hash=$1 or ($2::text is not null and customer_id=$2)) order by created_at desc`, [v!.hash, v!.customerId])).rows
+    const settling = pending.find((p) => p.status === 'processing')
+    if (settling) return { res: fail(409, 'payment_pending', 'A payment is still being confirmed. We will unlock your files as soon as it clears.', { order: settling.id }) }
+    const reuse = pending.find((p) => (p.status === 'creating' || (p.status === 'open' && p.checkout_url)) && p.target === target && p.subtotal_cents === quote.dueCents && p.return_path === returnPath && Date.now() - new Date(p.created_at).getTime() < 20 * 60_000)
+    if (reuse) return { o: reuse, expire: [] }
+    const id = newId('ord')
+    const email = ents.at(-1)?.email ?? v!.email ?? undefined
+    const params = {
+      mode: 'payment', client_reference_id: id, customer_email: email,
+      line_items: [{ quantity: 1, price_data: { currency: CURRENCY, unit_amount: quote.dueCents, product: `hwr_plan_${target}`, tax_behavior: 'exclusive' } }],
+      metadata: { app: 'hwr_plan', plan_order_id: id, tier: target, prior_tier: quote.prior ?? 'none' },
+      payment_intent_data: { metadata: { app: 'hwr_plan', plan_order_id: id }, description: quote.prior ? `${TIERS[target].name} (upgrade from ${TIERS[quote.prior].name})` : TIERS[target].name },
+      automatic_tax: { enabled: x.config.taxEnabled },
+      submit_type: 'pay', expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` Your earlier ${(quote.paidCents / 100).toFixed(0)} dollars is already taken off.` : ''}` } },
+      success_url: `${origin(x)}/plan/order?order=${id}`, cancel_url: `${origin(x)}${returnPath}?checkout=canceled`,
+    }
+    await q.query(
+      `insert into plan_orders(id,customer_id,session_hash,idempotency_key,target,prior,currency,subtotal_cents,status,checkout_params,return_path,attribution) values($1,$2,$3,$4,$5,$6,$7,$8,'creating',$9,$10,$11)`,
+      [id, v!.customerId, v!.hash, key, target, quote.prior, CURRENCY, quote.dueCents, JSON.stringify(params), returnPath, JSON.stringify(attribution)])
+    await q.query(`insert into plan_events(dedupe,name,session_hash,order_id,sku,route,creative,attribution) values($1,'checkout_start',$2,$3,$4,$5,$6,$7)`, [`start:${id}`, v!.hash, id, target, returnPath, attribution.utm_content ?? null, JSON.stringify(attribution)])
+    return { o: { id, status: 'creating', checkout_params: JSON.parse(JSON.stringify(params)) }, expire: pending.map((p) => p.checkout_id).filter(Boolean) }
+  })
+  if ('res' in out) { for (const [k, val] of Object.entries(headers)) out.res.headers.set(k, val); return out.res }
+  // Close older open checkouts before offering a new one. If one was just paid, stop here.
+  for (const sid of out.expire) {
+    try { await x.stripe.checkout.sessions.expire(sid) } catch { /* already finished */ }
+    const r = await applySession(x.db, x.stripe, x.config, sid).catch(() => 'error')
+    if (r !== 'expired') {
+      await x.db.query(`update plan_orders set status='expired' where id=$1 and status='creating'`, [out.o.id])
+      return fail(409, 'price_changed', 'An earlier checkout was just completed. Please check your files and continue.', { quote: quoteFor(target, ownedTier(await entitlements(x.db, v!))) })
+    }
+  }
+  if (out.o.checkout_url) return json({ url: out.o.checkout_url }, 200, headers)
+  try {
+    const s = await x.stripe.checkout.sessions.create(out.o.checkout_params as Stripe.Checkout.SessionCreateParams, { idempotencyKey: out.o.id })
+    await x.db.query(`update plan_orders set checkout_id=$2, checkout_url=$3, status=case when status='creating' then 'open' else status end where id=$1`, [out.o.id, s.id, s.url])
+    return json({ url: s.url }, 200, headers)
+  } catch (e) {
+    console.error('plan checkout: Stripe error', (e as Stripe.errors.StripeError).type, (e as Stripe.errors.StripeError).code)
+    return fail(502, 'stripe', 'We could not open checkout. You have not been charged. Please try again.')
+  }
+}
+
+async function webhook(x: Ctx) {
+  const raw = await x.req.text()
+  let ev: Stripe.Event
+  try { ev = x.stripe.webhooks.constructEvent(raw, x.req.headers.get('stripe-signature') ?? '', x.config.webhookSecret) } catch { return fail(400, 'signature', 'Invalid signature') }
+  const receipt = { id: ev.id, type: ev.type }
+  try {
+    let result = 'ignored'
+    if (ev.type.startsWith('checkout.session.')) result = await applySession(x.db, x.stripe, x.config, (ev.data.object as Stripe.Checkout.Session).id, receipt)
+    else if (ev.type === 'charge.refunded') result = await applyCharge(x.db, x.stripe, (ev.data.object as Stripe.Charge).id, receipt)
+    else if (ev.type.startsWith('charge.dispute.')) { const d = ev.data.object as Stripe.Dispute; result = await applyCharge(x.db, x.stripe, typeof d.charge === 'string' ? d.charge : d.charge.id, receipt) }
+    if (result === 'paid') await afterPaid(x, (ev.data.object as Stripe.Checkout.Session).client_reference_id ?? '')
+    return json({ received: true, result })
+  } catch (e) {
+    if (e instanceof Mismatch) { console.error('plan webhook: mismatch', ev.id); return json({ received: true, result: 'mismatch' }) }
+    console.error('plan webhook: will retry', ev.id, ev.type)
+    return fail(500, 'retry', 'Try again')
+  }
+}
+
+async function afterPaid(x: Ctx, orderId: string) {
+  await drainMail(x.db, x.config, 1, `receipt:${orderId}`).catch(() => undefined)
+  if (x.config.live && x.config.metaCapiToken && x.config.metaPixelId) {
+    const o = (await x.db.query(`select * from plan_orders where id=$1`, [orderId])).rows[0]
+    // No name, email or wedding details: click ID and order value only.
+    await fetch(`https://graph.facebook.com/v21.0/${x.config.metaPixelId}/events`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${x.config.metaCapiToken}` },
+      body: JSON.stringify({ data: [{ event_name: 'Purchase', event_id: o.id, event_time: Math.floor(Date.now() / 1000), action_source: 'website', event_source_url: `${origin(x)}/plan/order`,
+        user_data: { ...(o.attribution?.fbclid ? { fbc: `fb.1.${new Date(o.created_at).getTime()}.${o.attribution.fbclid}` } : {}), external_id: [sha(o.session_hash)] },
+        custom_data: { currency: 'USD', value: o.subtotal_cents / 100, content_ids: [o.target], content_type: 'product' } }] }),
+    }).catch(() => undefined)
+  }
+}
+
+async function restore(x: Ctx) {
+  const b = await body(x.req)
+  const email = cleanEmail(b.email)
+  if (!email) return fail(400, 'email', 'Enter the email address you used at checkout.')
+  if (await limited(x.db, 'restore-ip', ip(x.req), 10, 3600) || await limited(x.db, 'restore-email', email, 4, 3600)) return fail(429, 'slow_down', 'Too many tries. Please wait an hour or contact support.')
+  const cust = (await x.db.query(`select c.id from plan_customers c where c.email=$1 and exists(select 1 from plan_entitlements e where e.customer_id=c.id)`, [email])).rows[0]
+  if (cust) {
+    const token = newToken()
+    await x.db.query(`insert into plan_restore_tokens(token_hash,customer_id,next_path,expires_at) values($1,$2,$3,now()+interval '30 minutes')`, [sha(token), cust.id, safePath(b.next, '/plan/access')])
+    const dedupe = `restore:${sha(token).slice(0, 24)}`
+    await enqueue(x.db, { dedupe, template: 'restore', to: email, customerId: cust.id, payload: { token } })
+    await drainMail(x.db, x.config, 1, dedupe).catch(() => undefined)
+  }
+  return json({ message: 'If that address has a purchase, a sign-in link is on its way.' }) // same answer either way
+}
+
+async function exchange(x: Ctx) {
+  if (await limited(x.db, 'exchange', ip(x.req), 20, 3600)) return fail(429, 'slow_down', 'Too many tries. Please wait an hour.')
+  const b = await body(x.req)
+  const { v, headers } = await viewer(x, true)
+  const next = typeof b.token === 'string' && b.token.length < 100 ? await x.db.tx(async (q) => {
+    const t = (await q.query(`update plan_restore_tokens set used_at=now() where token_hash=$1 and used_at is null and expires_at>now() returning *`, [sha(b.token)])).rows[0]
+    if (!t) return null
+    await q.query(`update plan_customers set email_verified_at=now() where id=$1`, [t.customer_id])
+    await q.query(`update plan_sessions set customer_id=$2 where id_hash=$1`, [v!.hash, t.customer_id])
+    return t.next_path as string
+  }) : null
+  return next ? json({ ok: true, next }, 200, headers) : fail(400, 'link', 'This link was already used or has expired. Ask for a new one below.')
+}
+
+async function report(x: Ctx) {
+  const b = await body(x.req)
+  const email = cleanEmail(b.email); const draft = parseDraft(b.draft)
+  if (!email) return fail(400, 'email', 'Enter a valid email address.')
+  if (!draft) return fail(400, 'draft', 'We could not read your report. Download it instead.')
+  if (await limited(x.db, 'report-ip', ip(x.req), 6, 3600) || await limited(x.db, 'report-email', email, 3, 3600)) return fail(429, 'slow_down', 'Too many tries. Download the report instead.')
+  if (!x.config.mailKey || !x.config.mailFrom) return fail(503, 'mail_off', 'Email is not available right now. You can download the report instead.')
+  const { v, headers } = await viewer(x, true)
+  const pdf = Buffer.from(await x.reportPdf(draft)).toString('base64')
+  const customerId = await upsertCustomer(x.db, email)
+  if (b.marketing === true) {
+    await x.db.query(`insert into plan_consents(customer_id,purpose,text_version) select $1,$2,$3 where not exists(select 1 from plan_consents where customer_id=$1 and purpose=$2 and withdrawn_at is null)`, [customerId, CONSENT_PURPOSE, CONSENT_TEXT_VERSION])
+    await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [v!.hash])
+  }
+  const dedupe = `report:${newId('r')}`
+  await enqueue(x.db, { dedupe, template: 'report', to: email, customerId, payload: { pdf } }) // attachment is erased once sent
+  await x.db.query(`insert into plan_events(name,session_hash) values('requested_email',$1)`, [v!.hash])
+  const sent = await drainMail(x.db, x.config, 1, dedupe)
+  return json({ status: sent.sent ? 'sent' : 'retrying' }, 200, headers)
+}
+
+const EVENTS = ['landing_view', 'report_start', 'report_complete', 'report_download', 'sample_open', 'offer_view', 'upgrade_click']
+async function event(x: Ctx) {
+  const b = await body(x.req, 5000)
+  if (!EVENTS.includes(b.name)) return fail(400, 'event', 'Unknown event')
+  if (x.req.headers.get('sec-gpc') === '1' || x.req.headers.get('dnt') === '1') return json({ ok: true, recorded: false })
+  if (await limited(x.db, 'event', ip(x.req), 200, 3600)) return json({ ok: true, recorded: false })
+  const { v, headers } = await viewer(x, true)
+  const a = cleanAttribution(b.attribution)
+  if (!Object.keys(v!.attribution).length && Object.keys(a).length) await x.db.query(`update plan_sessions set attribution=$2 where id_hash=$1 and attribution='{}'::jsonb`, [v!.hash, JSON.stringify(a)])
+  const first = Object.keys(v!.attribution).length ? v!.attribution : a
+  const variant = typeof b.variant === 'string' ? b.variant.replace(/[^\w:-]/g, '').slice(0, 40) : null
+  await x.db.query(`insert into plan_events(name,session_hash,sku,route,creative,variant,attribution) values($1,$2,$3,$4,$5,$6,$7)`, [b.name, v!.hash, isTier(b.sku) ? b.sku : null, safePath(b.route, '/plan'), first.utm_content ?? null, variant, JSON.stringify(first)])
+  return json({ ok: true, recorded: true }, 200, headers)
+}
+
+async function unsubscribe(x: Ctx) {
+  const t = unsign<{ k: string; c: string; exp: number }>(x.url.searchParams.get('t') ?? '', x.config.signingSecret)
+  const page = (msg: string, status = 200) => new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Email preferences</title><body style="font:17px/1.5 sans-serif;max-width:32rem;margin:15vh auto;padding:0 20px">${msg}</body></html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
+  if (t?.k !== 'unsub') return page(`<h1>That link did not work</h1><p>Write to ${x.config.supportEmail} and we will remove you.</p>`, 400)
+  // GET only shows the button: mail scanners open links, and one must not unsubscribe someone by accident.
+  if (x.req.method === 'GET') return page('<h1>Stop planning tips?</h1><p>You will still get receipts and sign-in links.</p><form method="post"><button style="font:inherit;padding:12px 24px">Unsubscribe</button></form>')
+  await x.db.query(`update plan_consents set withdrawn_at=now() where customer_id=$1 and purpose=$2 and withdrawn_at is null`, [t.c, CONSENT_PURPOSE])
+  await x.db.query(`update plan_mail set status='canceled', payload=null where customer_id=$1 and commercial and status in ('queued','retry')`, [t.c])
+  return page('<h1>You are unsubscribed</h1><p>You will still get receipts and sign-in links.</p>')
+}
+
+async function cron(x: Ctx) {
+  const auth = x.req.headers.get('authorization') ?? ''
+  if (!x.config.cronSecret || !safeEqual(auth, `Bearer ${x.config.cronSecret}`)) return fail(401, 'auth', 'Not allowed')
+  const reconciled = await reconcile(x.db, x.stripe, x.config)
+  await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
+  const queued = await queueFollowups(x.db, x.config)
+  const mail = await drainMail(x.db, x.config)
+  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template='report' and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
+  await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
+  await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
+  return json({ reconciled, queued, mail })
+}
+
+async function admin(x: Ctx) {
+  const auth = x.req.headers.get('authorization') ?? ''
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : auth.startsWith('Basic ') ? Buffer.from(auth.slice(6), 'base64').toString().split(':').slice(1).join(':') : ''
+  if (await limited(x.db, 'admin', ip(x.req), 60, 600)) return fail(429, 'slow_down', 'Too many tries')
+  if (x.config.adminToken.length < 24 || !safeEqual(token, x.config.adminToken)) return new Response('Sign in required', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="Planning shop"', 'Cache-Control': 'no-store' } })
+  const spend = Object.fromEntries([...x.url.searchParams].filter(([k, v]) => k.startsWith('spend_') && /^\d+(\.\d{1,2})?$/.test(v)).map(([k, v]) => [k.slice(6), Math.round(Number(v) * 100)]))
+  const data = await adminReport(x.db, x.config, spend)
+  return x.url.searchParams.get('format') === 'json' ? json(data) : new Response(adminPage(data), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' } })
+}
+
+const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
+  GET: { me, order, files, download, unsubscribe, cron, admin },
+  POST: { checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
+}
+export async function handle(req: Request, deps: Deps): Promise<Response> {
+  const url = new URL(req.url)
+  const name = url.pathname.replace(/^\/api\/plan\//, '').replace(/\/$/, '')
+  const fn = ['GET', 'POST'].includes(req.method) && Object.keys(ROUTES[req.method]).includes(name) ? ROUTES[req.method][name] : null
+  if (!fn) return fail(404, 'not_found', 'Not found')
+  // Browsers send Origin on cross-site posts; Stripe and one-click unsubscribe do not need this check.
+  const from = req.headers.get('origin')
+  if (req.method === 'POST' && !['webhook', 'unsubscribe'].includes(name) && from && from !== url.origin && from !== deps.config.origin) return fail(403, 'origin', 'Not allowed')
+  try { return await fn({ ...deps, req, url }) } catch (e) {
+    if (e instanceof SyntaxError || e instanceof RangeError) return fail(400, 'bad_request', 'We could not read that request.')
+    console.error('plan api error', name, (e as Error).message?.slice(0, 200))
+    return fail(500, 'server', 'Something went wrong on our side. Please try again.')
+  }
+}

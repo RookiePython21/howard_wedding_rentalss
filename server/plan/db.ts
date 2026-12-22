@@ -1,0 +1,71 @@
+// Thin Postgres layer. Production uses `pg`; tests and local dev pass an embedded PGlite instance.
+import pg from 'pg'
+
+export type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+export interface Q { query(text: string, params?: unknown[]): Promise<{ rows: Row[] }> }
+export interface Db extends Q { tx<T>(fn: (q: Q) => Promise<T>): Promise<T> }
+
+export function pgDb(connectionString: string): Db {
+  const pool = new pg.Pool({ connectionString, max: 3, idleTimeoutMillis: 10_000 })
+  return {
+    query: (t, p) => pool.query(t, p),
+    async tx(fn) {
+      const c = await pool.connect()
+      try {
+        await c.query('begin')
+        const out = await fn(c)
+        await c.query('commit')
+        return out
+      } catch (e) {
+        await c.query('rollback').catch(() => undefined)
+        throw e
+      } finally {
+        c.release()
+      }
+    },
+  }
+}
+
+export const SCHEMA = `
+create table if not exists plan_customers(
+  id text primary key, email text not null unique, email_verified_at timestamptz, created_at timestamptz not null default now());
+create table if not exists plan_consents(
+  id bigserial primary key, customer_id text not null references plan_customers(id), purpose text not null,
+  text_version text not null, granted_at timestamptz not null default now(), withdrawn_at timestamptz);
+create table if not exists plan_sessions(
+  id_hash text primary key, customer_id text references plan_customers(id), variant jsonb not null default '{}',
+  attribution jsonb not null default '{}', analytics_ok boolean not null default true, created_at timestamptz not null default now());
+create table if not exists plan_orders(
+  id text primary key, customer_id text references plan_customers(id), session_hash text not null references plan_sessions(id_hash),
+  idempotency_key text not null, target text not null, prior text, currency text not null, subtotal_cents int not null,
+  tax_cents int not null default 0, paid_cents int not null default 0, refunded_cents int not null default 0, fee_cents int,
+  status text not null, checkout_id text unique, checkout_url text, payment_intent text, checkout_params json,
+  return_path text not null, attribution jsonb not null default '{}', review text, livemode boolean not null default false,
+  created_at timestamptz not null default now(), paid_at timestamptz, browser_reported_at timestamptz,
+  unique(session_hash, idempotency_key));
+create index if not exists plan_orders_pi on plan_orders(payment_intent);
+create index if not exists plan_orders_customer on plan_orders(customer_id);
+create table if not exists plan_event_receipts(id text primary key, type text not null, received_at timestamptz not null default now());
+create table if not exists plan_entitlements(
+  order_id text primary key references plan_orders(id), customer_id text not null references plan_customers(id),
+  tier text not null, status text not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table if not exists plan_files(
+  id text primary key, tier text not null, version text not null, sha256 text not null, name text not null, label text not null,
+  mime text not null, size int not null, sort int not null default 0, active boolean not null default true, body bytea not null);
+create table if not exists plan_mail(
+  id bigserial primary key, dedupe text not null unique, order_id text references plan_orders(id), customer_id text references plan_customers(id),
+  to_email text, template text not null, payload jsonb, status text not null default 'queued', attempts int not null default 0,
+  last_error text, commercial boolean not null default false, created_at timestamptz not null default now(), sent_at timestamptz);
+create table if not exists plan_restore_tokens(
+  token_hash text primary key, customer_id text not null references plan_customers(id), next_path text not null,
+  expires_at timestamptz not null, used_at timestamptz);
+create table if not exists plan_events(
+  id bigserial primary key, dedupe text unique, name text not null, session_hash text, order_id text, sku text, route text, creative text,
+  variant text, value_cents int, attribution jsonb not null default '{}', created_at timestamptz not null default now());
+create table if not exists plan_rate_limits(bucket text primary key, count int not null, resets_at timestamptz not null);
+create table if not exists plan_downloads(
+  id bigserial primary key, file_id text not null, order_id text not null, session_hash text not null, created_at timestamptz not null default now());
+`
+export async function migrate(q: Q) {
+  for (const s of SCHEMA.split(';').map((x) => x.trim()).filter(Boolean)) await q.query(s)
+}

@@ -1,5 +1,6 @@
 import type { Config } from './config.js'
 import type { Db, Q, Row } from './db.js'
+import { mailHtml } from './mailhtml.js'
 import { TIERS, usd, type Tier } from '../../src/plan/catalog.js'
 
 export type Template = 'receipt' | 'restore' | 'report' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
@@ -51,7 +52,7 @@ export async function drainMail(db: Db, c: Config, limit = 20, only?: string): P
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `plan-mail-${m.id}` },
-        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body,
+        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: mailHtml(body, c.origin),
           ...(m.commercial ? { headers: { 'List-Unsubscribe': `<${c.origin}/api/plan/unsubscribe?t=${m.payload.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }),
       })
       if (!r.ok) throw new Error(`mail provider returned ${r.status}`)

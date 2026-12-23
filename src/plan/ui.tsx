@@ -24,15 +24,18 @@ export function Shell({ title, description, noindex, sticky, children }: { title
       <div className={`plan${sticky ? ' has-sticky' : ''}`}>
         {ready && me.testMode && <div className="test">Test shop. No real charges.</div>}
         <header className="top"><div className="wrap">
-          <Link to="/" className="mark">Howard Wedding Rentals</Link>
+          <Link to="/" className="mark" aria-label="Howard Wedding Rentals home"><img src="/plan/logo.webp" width={420} height={156} alt="" /></Link>
           <nav aria-label="Planning tools"><ul>
             <li><NavLink to="/plan/cost">Free report</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Planner</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
           </ul></nav>
         </div></header>
         <main>{children}</main>
         <footer className="end"><div className="wrap">
-          <p>Digital planning tools from Howard Wedding Rentals. Use them anywhere. You do not need to rent anything from us.</p>
-          <div className="row"><Link to="/seating-chart-tool">Free seating chart tool</Link><Link to="/plan/access">Find my purchases</Link><Link to="/privacy">Privacy</Link><Link to="/terms-of-service">Terms</Link><a href={`mailto:${me.supportEmail}`}>Get help</a></div>
+          <div className="fcols">
+            <div><h2>Howard Wedding Rentals</h2><p>Planning tools from the same team that rents church pews for weddings. Use them for a wedding anywhere. You do not need to rent anything from us.</p></div>
+            <div><h2>Planning tools</h2><ul><li><Link to="/plan/cost">Free budget report</Link></li><li><Link to="/seating-chart-tool">Free seating chart tool</Link></li><li><Link to="/plan/access">Find my purchases</Link></li></ul></div>
+            <div><h2>Contact us</h2><ul><li><a href={`mailto:${me.supportEmail}`}>Get help by email</a></li><li><Link to="/privacy">Privacy</Link></li><li><Link to="/terms-of-service">Terms</Link></li></ul></div>
+          </div><p className="fend">© {new Date().getFullYear()} Howard Wedding Rentals</p>
         </div></footer>
         {sticky}
       </div>
@@ -110,6 +113,10 @@ export function useSticky(target: string, node: ReactNode): ReactNode {
   return show ? <div className="sticky">{node}</div> : null
 }
 
+/** A wedding photo behind a hero or a closing band. The small file is for phones. */
+export const photo = (name: 'reception' | 'lawn' | 'bride' | 'barn', at?: string) => ({ '--sm': `url(/plan/photo/${name}-900.webp)`, '--lg': `url(/plan/photo/${name}.webp)`, ...(at ? { '--at': at } : {}) }) as React.CSSProperties
+export const Pic = ({ name, alt }: { name: string; alt: string }) => <img className="pic" src={`/plan/photo/${name}.webp`} width={900} height={900} alt={alt} loading="lazy" decoding="async" />
+export const Closing = ({ bg, title, text, children }: { bg: Parameters<typeof photo>[0]; title: ReactNode; text: string; children: ReactNode }) => <section className="photo cta noprint" style={photo(bg)}><div className="wrap"><h2>{title}</h2><p className="lede">{text}</p><div className="row">{children}</div></div></section>
 export const Shot = ({ src, alt, w, h, caption, eager }: { src: string; alt: string; w: number; h: number; caption?: string; eager?: boolean }) => (
   <figure><div className="scroll" tabIndex={0} role="group" aria-label={`${alt}. Scroll sideways to see it all on a small screen.`}><img className="shot" src={`/plan/${src}`} alt={alt} width={w} height={h} loading={eager ? 'eager' : 'lazy'} decoding="async" /></div>{caption && <figcaption>{caption}</figcaption>}</figure>
 )

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Dialog, Faq, NumberField, Shell, useSticky } from '../ui'
+import { DateInput, Dialog, Faq, NumberField, Shell, useSticky } from '../ui'
 import { clearDraft, loadDraft, newDraft, saveDraft, track } from '../client'
 import { CATEGORY_LABEL, type CategoryId, type FeeId, type Inclusion } from '../engine'
 import { FeeCheck, GuestCompare } from '../demos'
@@ -10,7 +10,7 @@ const PICK: CategoryId[] = ['venue', 'catering', 'photography', 'decor', 'music'
 export default function Cost() {
   const [params] = useSearchParams(); const [angle, setAngle] = useState(''); const go = useNavigate(); const started = useRef(false)
   const [guests, setGuests] = useState<number | null>(null), [noGuests, setNoGuests] = useState(false), [budget, setBudget] = useState<number | null>(null), [noBudget, setNoBudget] = useState(false)
-  const [must, setMust] = useState<CategoryId[]>([]), [out, setOut] = useState(''), [fees, setFees] = useState<Draft['fees']>({}), [err, setErr] = useState(''), [saved, setSaved] = useState<Draft | null>(null)
+  const [must, setMust] = useState<CategoryId[]>([]), [out, setOut] = useState(''), [date, setDate] = useState(''), [fees, setFees] = useState<Draft['fees']>({}), [err, setErr] = useState(''), [saved, setSaved] = useState<Draft | null>(null)
   useEffect(() => { setAngle(params.get('angle') ?? ''); setSaved(loadDraft()) }, [params])
   const begin = () => { if (!started.current) { started.current = true; track('report_start') } }
   const submit = (e: React.FormEvent) => {
@@ -18,7 +18,7 @@ export default function Cost() {
     if (guests === null && !noGuests) { setErr('Enter a guest count, or tick “We are not sure yet.”'); document.getElementById('intake')?.querySelector('input')?.focus(); return }
     if (budget === null && !noBudget) { setErr('Enter a budget, or tick “We have not set one yet.”'); return }
     let d = newDraft({ guests: noGuests ? null : guests, budgetCents: noBudget ? null : Math.round((budget ?? 0) * 100) })
-    d.mustHaves = must; d.fees = { ...fees, ...(out === 'in' ? { rain: 'inapplicable' as Inclusion } : {}) }; d.style = out
+    d.mustHaves = must; d.fees = { ...fees, ...(out === 'in' ? { rain: 'inapplicable' as Inclusion } : {}) }; d.style = out; d.date = date
     if (Object.values(d.fees).some((v) => v === 'included' || v === 'inapplicable')) d = { ...rebudget({ ...d, categories: { ...d.categories, ...(d.fees.chairs === 'included' ? { rentals: { ...d.categories.rentals, skip: true, targetCents: 0 } } : {}), ...(d.fees.rain === 'inapplicable' ? { weather: { ...d.categories.weather, skip: true, targetCents: 0 } } : {}) } }, d.budgetCents), budgetAssumed: noBudget }
     saveDraft(d); track('report_complete'); go('/plan/results')
   }
@@ -30,8 +30,9 @@ export default function Cost() {
       <label className="tick"><input type="checkbox" checked={noGuests} onChange={(e) => { setNoGuests(e.target.checked); if (e.target.checked) setGuests(null); setErr('') }} />We are not sure yet</label></div>
     <div className="field"><NumberField label="The most you want to spend" money value={budget} onChange={(n) => { setBudget(n); if (n !== null) setNoBudget(false); setErr('') }} hint="For the whole wedding." />
       <label className="tick"><input type="checkbox" checked={noBudget} onChange={(e) => { setNoBudget(e.target.checked); if (e.target.checked) setBudget(null); setErr('') }} />We have not set one yet</label></div>
-    <details><summary>Add what matters most (optional)</summary>
-      <fieldset style={{ marginTop: 8 }}><legend>Pick up to two things to protect</legend>{PICK.map((id) => <label key={id} className="tick"><input type="checkbox" checked={must.includes(id)} disabled={!must.includes(id) && must.length >= 2} onChange={() => setMust(must.includes(id) ? must.filter((m) => m !== id) : [...must, id])} />{CATEGORY_LABEL[id]}</label>)}</fieldset>
+    <details><summary>Add your date and what matters most (optional)</summary>
+      <div className="field" style={{ marginTop: 8 }}><label htmlFor="date">Wedding date</label><DateInput id="date" value={date} onSet={setDate} /><span className="hint">For the countdown on your dashboard.</span></div>
+      <fieldset><legend>Pick up to two things to protect</legend>{PICK.map((id) => <label key={id} className="tick"><input type="checkbox" checked={must.includes(id)} disabled={!must.includes(id) && must.length >= 2} onChange={() => setMust(must.includes(id) ? must.filter((m) => m !== id) : [...must, id])} />{CATEGORY_LABEL[id]}</label>)}</fieldset>
       <div className="field"><label htmlFor="where">Will any of it be outdoors?</label><select id="where" value={out} onChange={(e) => setOut(e.target.value)}><option value="">Not sure</option><option value="out">Yes</option><option value="in">No, all indoors</option></select><span className="hint">This changes the questions we give you, not the prices.</span></div></details>
     <p className="err" role="alert" style={{ marginTop: err ? 16 : 0 }}>{err}</p>
     <button id="build" className="btn" style={{ width: '100%', marginTop: 8 }}>Build my free report</button><p className="hint" style={{ margin: '12px 0 0' }}>No email needed. Your answers stay on this device.</p></form>

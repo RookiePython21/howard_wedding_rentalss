@@ -80,3 +80,17 @@ test('report PDF is two pages for sample, empty and very large drafts', () => {
   const big = newDraft({ guests: 5000, budgetCents: 999_999_999 })
   for (const d of [sampleDraft(), newDraft(), big]) { const s = Buffer.from(buildReportPdf(d)).toString('latin1'); assert.equal((s.match(/\/Type \/Page\b(?!s)/g) ?? []).length, 2) }
 })
+
+test('dashboard: map areas match the money, fill the space and never overlap; countdown counts calendar days', async () => {
+  const { squarify, daysUntil } = await import('../../src/plan/treemap.js')
+  for (const [v, w, h] of [[[9000, 5100, 2800, 2000, 1800, 1000], 810, 350], [[1], 300, 400], [[5, 5, 5, 5, 5, 5, 5], 318, 430]] as [number[], number, number][]) {
+    const b = squarify(v, w, h), sum = v.reduce((a, c) => a + c, 0); assert.equal(b.length, v.length)
+    b.forEach((x, i) => { assert.ok(Math.abs((x.w * x.h) / (w * h) - v[i] / sum) < 1e-9); assert.ok(x.x >= -1e-6 && x.y >= -1e-6 && x.x + x.w <= w + 1e-6 && x.y + x.h <= h + 1e-6)
+      b.slice(0, i).forEach((y) => assert.ok(x.x + x.w <= y.x + 1e-6 || y.x + y.w <= x.x + 1e-6 || x.y + x.h <= y.y + 1e-6 || y.y + y.h <= x.y + 1e-6)) })
+  }
+  assert.deepEqual(squarify([], 100, 100), []); assert.deepEqual(squarify([1], 0, 0), [])
+  const now = new Date(2027, 2, 13, 23, 30) // the night before US clocks change
+  assert.equal(daysUntil('2027-03-15', now), 2); assert.equal(daysUntil('2027-03-13', now), 0); assert.equal(daysUntil('2027-03-12', now), -1); assert.equal(daysUntil('', now), null)
+  assert.equal(parseDraft({ ...newDraft({ guests: 10, budgetCents: 100 }), date: '2027-06-12' })?.date, '2027-06-12')
+  assert.equal(parseDraft({ ...newDraft({ guests: 10, budgetCents: 100 }), date: '<b>2027' })?.date, ''); assert.equal(parseDraft({ ...newDraft({ guests: 10, budgetCents: 100 }), date: '2027-19-45' })?.date, '')
+})

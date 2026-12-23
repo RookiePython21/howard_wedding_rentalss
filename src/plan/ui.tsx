@@ -124,3 +124,9 @@ export const NumberField = ({ label, value, onChange, hint, money, max = 10_000_
     }} />
     {(bad || hint) && <span id={`${id}h`} className={bad ? 'err' : 'hint'} role={bad ? 'alert' : undefined}>{bad ? `Enter a number from 0 to ${max.toLocaleString('en-US')}.` : hint}</span>}</div>
 }
+/** Saves once the year is complete, so typing 2027 does not save the year 2. */
+export function DateInput({ id, value, onSet }: { id: string; value: string; onSet: (v: string) => void }) {
+  const [v, setV] = useState(value); const seen = useRef(value)
+  if (seen.current !== value) { seen.current = value; setV(value) }
+  return <input id={id} type="date" min="2020-01-01" max="2099-12-31" value={v} onChange={(e) => { const x = e.target.value; setV(x); if (!x || /^20[2-9]\d-/.test(x)) onSet(x) }} />
+}

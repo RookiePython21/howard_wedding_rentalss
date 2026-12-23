@@ -13,6 +13,8 @@ export interface Draft {
   budgetCents: number; budgetAssumed: boolean
   seatsPerTable: number
   place: string; season: string; style: string
+  /** YYYY-MM-DD, or empty. Only used for the countdown on this device. */
+  date: string
   mustHaves: CategoryId[]
   categories: Record<CategoryId, CategoryEntry>
   fees: Partial<Record<FeeId, Inclusion>>
@@ -28,7 +30,7 @@ export function newDraft(o: { guests?: number | null; budgetCents?: number | nul
   const t = allocate(budgetCents, ILLUSTRATIVE_SHARES)
   return {
     version: DRAFT_VERSION, updatedAt: '', guests: o.guests ?? PROVISIONAL.guests, guestsAssumed: o.guests == null,
-    budgetCents, budgetAssumed: o.budgetCents == null, seatsPerTable: 8, place: '', season: '', style: '', mustHaves: [],
+    budgetCents, budgetAssumed: o.budgetCents == null, seatsPerTable: 8, place: '', season: '', style: '', date: '', mustHaves: [],
     categories: Object.fromEntries(CATEGORIES.map(([id]) => [id, { ...entry(t[id]), skip: t[id] === 0 }])) as Draft['categories'],
     fees: {}, serviceBps: 0, taxBps: 0, taxable: [], contingencyBps: 0,
   }
@@ -100,6 +102,7 @@ export function parseDraft(v: unknown): Draft | null {
   d.updatedAt = text(o.updatedAt, 40)
   if (Number.isInteger(o.seatsPerTable) && o.seatsPerTable >= 1 && o.seatsPerTable <= 50) d.seatsPerTable = o.seatsPerTable
   d.place = text(o.place, 40); d.season = text(o.season, 20); d.style = text(o.style, 30)
+  if (typeof o.date === 'string' && /^20\d\d-\d\d-\d\d$/.test(o.date) && !Number.isNaN(Date.parse(o.date))) d.date = o.date
   const ids = CATEGORIES.map(([id]) => id)
   if (Array.isArray(o.mustHaves)) d.mustHaves = (o.mustHaves as CategoryId[]).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i).slice(0, 2)
   if (Array.isArray(o.taxable)) d.taxable = ids.filter((id) => o.taxable.includes(id))

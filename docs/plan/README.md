@@ -37,3 +37,4 @@ Credit rule: the last paid click within seven days before the first order. Upgra
 ## Tests
 - `node --import tsx --test tests/plan/*.test.ts` (Stripe faked, real Postgres engine in memory)
 - `node --env-file=<env> --import tsx scripts/plan-dev.ts --files <private dist>` starts a local shop, then run the scripts in `tests/plan/browser/`. `purchase.mjs` needs `stripe listen` and refuses anything but a test key.
+- `node --import tsx tests/plan/browser/dashboard-shots.mjs <base> <folder>` pictures the dashboard at four sizes and lists clipped text. Add `social` for 4:5, 9:16 and wide pictures of the example wedding.

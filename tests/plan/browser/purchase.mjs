@@ -43,18 +43,36 @@ async function pay(t, card, email) {
   await until(async () => t.url().startsWith('https://checkout.stripe.com'), 30000, 'Stripe page')
   await find(t, ['[data-testid="payment-form-submit-button"]', '[data-testid="hosted-payment-submit-button"]', 'button[type=submit]', '::-p-text(Payment method)'], 45000); await wait(1500)
   step('form ready')
-  const mailBox = await find(t, ['input[name=email]', '#email'], 1500)
-  if (mailBox && !(await mailBox.evaluate((e) => e.value))) { await mailBox.type(email); await t.keyboard.press('Tab') }
-  if (!(await find(t, CARD, 500))) { const c = await find(t, ['[data-testid="card-accordion-item-button"]', '[data-value=card]', '#card-tab', 'input[value=card]', 'button[value=card]', '::-p-text(Card)']); await c.click() }
-  const number = await find(t, CARD)
-  const amount = await t.evaluate(() => document.body.innerText.match(/\$\d+\.\d\d/)?.[0])
-  step('card row open')
-  await number.type(card)
-  await (await find(t, ['input[name=expiry]', 'input[name=cardExpiry]', '#cardExpiry', 'input[autocomplete=cc-exp]'])).type('1234')
-  await (await find(t, ['input[name=cvc]', 'input[name=cardCvc]', '#cardCvc', 'input[autocomplete=cc-csc]'])).type('123')
-  const name = await find(t, ['input[name=billingName]', '#billingName', 'input[autocomplete=ccname]', 'input[autocomplete="billing name"]', 'input[name=name]'], 500); if (name) await name.type('Test Buyer')
-  const zip = await find(t, ['input[name=postalCode]', '#billingPostalCode', 'input[autocomplete*=postal-code]'], 500); if (zip) await zip.type('42101')
-  await number.frame.evaluate(() => { for (const c of document.querySelectorAll('input[type=checkbox]')) if (c.checked) c.click() }) // no saved-card account, which would ask for a phone number
+  // The form redraws as Stripe works out which payment methods to offer, so fill it, check it, and fill it again if needed.
+  const plain = (v) => v.replace(/[\s/]/g, '')
+  const fill = async (sels, value, ms = 500) => {
+    const e = await find(t, sels, ms)
+    if (!e) return false
+    if (plain(await e.evaluate((x) => x.value)) === plain(value)) return true
+    await e.click({ clickCount: 3 }); await t.keyboard.press('Backspace'); await e.type(value, { delay: 15 })
+    return plain(await e.evaluate((x) => x.value)) === plain(value)
+  }
+  let amount, filled = false
+  for (let i = 0; i < 6 && !filled; i++) {
+    try {
+      if (!(await find(t, CARD, 500))) { const c = await find(t, ['[data-testid="card-accordion-item-button"]', '[data-value=card]', '#card-tab', 'input[value=card]', 'button[value=card]', '::-p-text(Card)'], 4000); if (c) await c.click(); await wait(800) }
+      const mailBox = await find(t, ['input[name=email]', '#email'], 500)
+      const mailOk = !mailBox || await fill(['input[name=email]', '#email'], email)
+      const cardOk = await fill(CARD, card, 4000)
+      await fill(['input[name=expiry]', 'input[name=cardExpiry]', '#cardExpiry', 'input[autocomplete=cc-exp]'], '1234')
+      await fill(['input[name=cvc]', 'input[name=cardCvc]', '#cardCvc', 'input[autocomplete=cc-csc]'], '123')
+      await fill(['input[name=billingName]', '#billingName', 'input[autocomplete=ccname]', 'input[autocomplete="billing name"]', 'input[name=name]'], 'Test Buyer')
+      await fill(['input[name=postalCode]', '#billingPostalCode', 'input[autocomplete*=postal-code]'], '42101')
+      const number = await find(t, CARD, 500)
+      if (!number) continue
+      await number.frame.evaluate(() => { for (const c of document.querySelectorAll('input[type=checkbox]')) if (c.checked) c.click() }) // no saved-card account, which would ask for a phone number
+      amount = await t.evaluate(() => document.body.innerText.match(/\$\d+\.\d\d/)?.[0])
+      await wait(1000)
+      const still = async (sels, v) => { const e = await find(t, sels, 500); return !!e && plain(await e.evaluate((x) => x.value)) === plain(v) }
+      filled = mailOk && cardOk && await still(CARD, card) && (!mailBox || await still(['input[name=email]', '#email'], email))
+    } catch { /* redrawn mid-step: go round again */ }
+  }
+  if (!filled) throw new Error('the card form would not stay filled in')
   step('form filled')
   await wait(500); if (process.env.SHOTS) await t.screenshot({ path: `${out}/stripe-${card.slice(-4)}.png` })
   await (await find(t, ['[data-testid="hosted-payment-submit-button"]', '[data-testid="payment-form-submit-button"]', 'button[type=submit]'])).click()
@@ -65,6 +83,7 @@ const CARD = ['#cardNumber', 'input[name=number]', 'input[name=cardNumber]', 'in
 
 async function buy(t, tier, cents, email, name) {
   await t.goto(`${base}/plan/${ROUTE[tier]}?utm_source=meta&utm_content=A4`, { waitUntil: 'load' })
+  await t.waitForSelector('.plan .test') // the test banner shows once this buyer's own price has loaded
   await t.waitForFunction(() => { const x = document.querySelector('#main-cta .btn'); return x && !x.disabled })
   const label = await t.$eval('#main-cta .btn', (e) => e.textContent)
   ok(label.includes(`$${cents / 100}`), `${name}: button says ${label}`)
@@ -94,13 +113,19 @@ async function lane(name, fn) {
   const b = await launch() // one window each: Stripe's page does not finish drawing in a background tab
   const [t] = await b.pages()
   await t.setViewport({ width: 1100, height: 900 })
-  try { await fn(t) } catch (e) {
+  try {
+    // A protected Vercel preview: trade the bypass secret for a cookie, so it never reaches Stripe's page.
+    if (process.env.VERCEL_BYPASS) await t.goto(`${base}/plan/cost?x-vercel-protection-bypass=${process.env.VERCEL_BYPASS}&x-vercel-set-bypass-cookie=true`, { waitUntil: 'load' })
+    await fn(t)
+  } catch (e) {
     ok(false, `lane ${name}: ${e.message.slice(0, 200)}`)
     await t.screenshot({ path: `${out}/fail-${name}.png` }).catch(() => undefined)
   }
   await b.close()
 }
-const mail = (k) => `buyer+${k}${Date.now()}@example.com`
+// Against a site that can send mail, set TEST_MAIL=delivered@resend.dev so nothing goes to a made-up address.
+const [box, host] = (process.env.TEST_MAIL ?? 'buyer@example.com').split('@')
+const mail = (k) => `${box}+${k}${Date.now()}@${host}`
 
 const only = process.env.LANES ?? 'ABCD'
 await Promise.all([

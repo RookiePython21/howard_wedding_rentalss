@@ -16,13 +16,6 @@ export const CATEGORIES = [
 export type CategoryId = (typeof CATEGORIES)[number][0]
 export const CATEGORY_LABEL = Object.fromEntries(CATEGORIES) as Record<CategoryId, string>
 
-/** Illustrative split of a budget, in basis points (sums to 10,000). These are spending targets the
- *  couple can edit, NOT market prices, and every surface labels them that way. */
-export const ILLUSTRATIVE_SHARES: Record<CategoryId, number> = {
-  venue: 2000, catering: 3000, beverages: 800, rentals: 400, decor: 800, photography: 900, video: 0, music: 400,
-  attire: 600, beauty: 200, stationery: 150, dessert: 200, transport: 150, officiant: 100, coordination: 0, weather: 100, misc: 200,
-}
-
 // ---- Published rates -------------------------------------------------------------------------
 export interface Rate {
   key: string; category: CategoryId; unit: Unit; range: Range
@@ -30,8 +23,8 @@ export interface Rate {
   sourceName: string; sourceUrl: string; license: string; publicationApproved: boolean
   observedFrom: string; observedTo: string; sampleContext: string; lastReviewed: string; includes: string[]
 }
-/** Deliberately empty. No cost dataset has been cleared for publication, so the tool runs in budget
- *  allocation mode. Adding an approved row here is what turns estimates on. */
+/** Deliberately empty. No cost dataset has been cleared for publication, so the tool only
+ *  ever shows amounts the couple typed. Adding an approved row here is what turns estimates on. */
 export const PUBLISHED_RATES: Rate[] = []
 
 export function resolveRate(rates: Rate[], category: CategoryId, where: { local?: string; state?: string }): Rate | null {
@@ -137,16 +130,6 @@ export function guestScenarios(p: Plan, steps: number[] = [-20, 20]): Scenario[]
     })
     return { guests, totalCents: next.total.base, deltaCents: next.total.base - now.total.base, changed, unchanged }
   })
-}
-
-/** Split a budget by shares so the parts always add back to the exact total (largest remainder). */
-export function allocate(totalCents: number, shares: Record<string, number>): Record<string, number> {
-  const sum = Object.values(shares).reduce((a, b) => a + b, 0)
-  if (sum !== 10000) throw new RangeError('Shares must total 100%.')
-  const parts = Object.entries(shares).map(([k, bps]) => ({ k, floor: Math.floor((totalCents * bps) / 10000), rem: (totalCents * bps) % 10000 }))
-  let left = totalCents - parts.reduce((s, x) => s + x.floor, 0)
-  for (const x of [...parts].sort((a, b) => b.rem - a.rem || a.k.localeCompare(b.k))) { if (left <= 0) break; x.floor++; left-- }
-  return Object.fromEntries(parts.map((x) => [x.k, x.floor]))
 }
 
 // ---- Fee questions ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allocate, applyBps, calculate, fixed, guestScenarios, ILLUSTRATIVE_SHARES, PUBLISHED_RATES, resolveRate, tablesFor, type Line, type Plan, type Rate } from '../../src/plan/engine.js'
-import { assumptions, draftToPlan, newDraft, parseDraft, pasteRows, rebudget, snapshot } from '../../src/plan/draft.js'
+import { applyBps, calculate, fixed, guestScenarios, PUBLISHED_RATES, resolveRate, tablesFor, type Line, type Plan, type Rate } from '../../src/plan/engine.js'
+import { assumptions, draftToPlan, newDraft, parseDraft, pasteRows, snapshot, unpriced } from '../../src/plan/draft.js'
 import { SAMPLE, sampleDraft } from '../../src/plan/sample.js'
 import { buyLabel, creditLine, quoteFor, TIER_ORDER } from '../../src/plan/catalog.js'
 import { buildReportPdf } from '../../src/plan/report.js'
@@ -44,11 +44,6 @@ test('rejects negatives, bad percentages and inverted ranges', () => {
   assert.throws(() => calculate(plan([], { taxBps: 10001 }))); assert.throws(() => calculate(plan([], { guests: -1 }))); assert.throws(() => calculate(plan([], { seatsPerTable: 0 })))
   assert.equal(calculate(plan([])).total.base, 0)
 })
-test('allocation is exact and rejects shares that do not total 100%', () => {
-  assert.equal(Object.values(ILLUSTRATIVE_SHARES).reduce((a, b) => a + b), 10000)
-  for (const n of [0, 1, 99999, 2500001]) assert.equal(Object.values(allocate(n, ILLUSTRATIVE_SHARES)).reduce((a, b) => a + b), n)
-  assert.throws(() => allocate(100, { a: 9999 }))
-})
 test('rates: nothing published, fallback order works, unapproved rows are ignored', () => {
   assert.equal(PUBLISHED_RATES.length, 0)
   const mk = (level: any, code: string, ok = true): Rate => ({ key: level, category: 'venue', unit: 'flat', range: fixed(1), geography: { level, code }, sourceName: 's', sourceUrl: 'https://x', license: 'l', publicationApproved: ok, observedFrom: '', observedTo: '', sampleContext: '', lastReviewed: '', includes: [] })
@@ -63,11 +58,24 @@ test('sample wedding reconciles: $26,200 against $25,000 is $1,200 over', () => 
   assert.equal(SAMPLE.venueA.baseCents + SAMPLE.venueA.extras.reduce((s, x) => s + x[1], 0), SAMPLE.venueA.totalCents)
   assert.equal(SAMPLE.rsvp.yes + SAMPLE.rsvp.no + SAMPLE.rsvp.pending, SAMPLE.guests)
 })
-test('budget changes never move locked or must-have lines', () => {
-  const d = newDraft({ guests: 80, budgetCents: 2_000_000 }); d.mustHaves = ['photography']; d.categories.venue.locked = true
-  const n = rebudget(d, 1_500_000)
-  assert.equal(n.categories.photography.targetCents, d.categories.photography.targetCents); assert.equal(n.categories.venue.targetCents, d.categories.venue.targetCents)
-  assert.equal(calculate(draftToPlan(n)).total.base, 1_500_000)
+test('a new report never invents an amount, whatever the budget and must-haves', () => {
+  for (const budgetCents of [0, 1_000_000, 2_500_000, 999_999_999]) {
+    const d = newDraft({ guests: 100, budgetCents }); d.mustHaves = ['photography']
+    assert.ok(Object.values(d.categories).every((c) => c.targetCents === null && c.quoteCents === null))
+    const r = calculate(draftToPlan(d)); assert.equal(r.total.base, 0); assert.equal(r.complete, false)
+    assert.equal(unpriced(d)[0], 'photography'); assert.equal(unpriced(d).length, 15)
+    assert.equal(pasteRows(d).replace(/[\t\n0]/g, ''), '')
+  }
+})
+test('old saved reports lose the made-up targets and keep quotes, bookings and choices', () => {
+  const old: any = JSON.parse(JSON.stringify(newDraft({ guests: 100, budgetCents: 1_000_000 }))); old.version = 1; old.mustHaves = ['photography']
+  for (const c of Object.values(old.categories) as any[]) c.targetCents = 90_000
+  old.categories.venue.quoteCents = 350_000; old.categories.venue.booked = true; old.categories.photography.locked = true
+  const d = parseDraft(old)!
+  assert.ok(Object.values(d.categories).every((c) => c.targetCents === null)); assert.equal(d.version, 2)
+  assert.equal(d.categories.venue.quoteCents, 350_000); assert.equal(d.categories.venue.booked, true); assert.deepEqual(d.mustHaves, ['photography'])
+  d.categories.photography.targetCents = 250_000 // typed by the couple in the new version, so it stays
+  assert.equal(parseDraft(JSON.parse(JSON.stringify(d)))!.categories.photography.targetCents, 250_000)
 })
 test('draft: placeholders are disclosed, round trips, hostile input is refused or cleaned', () => {
   assert.match(assumptions(newDraft()).join(' '), /placeholder/)

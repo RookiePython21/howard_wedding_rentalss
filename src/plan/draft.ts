@@ -1,10 +1,12 @@
 // The free report's saved answers, and how they become a Plan. Isomorphic except the storage helpers.
 import {
-  allocate, CATEGORIES, CATEGORY_LABEL, fixed, ILLUSTRATIVE_SHARES,
+  CATEGORIES, CATEGORY_LABEL, fixed,
   type CategoryId, type FeeId, type Inclusion, type Plan,
 } from './engine.js'
 
-export const DRAFT_VERSION = 1
+/** Version 1 filled every line with a share of the budget that we made up. Version 2 only holds amounts
+ *  the couple typed, so parseDraft drops the old targets and keeps the quotes. */
+export const DRAFT_VERSION = 2
 export type QuoteBasis = 'total' | 'per_person'
 export interface CategoryEntry { targetCents: number | null; quoteCents: number | null; basis: QuoteBasis; minimumCents: number | null; locked: boolean; booked: boolean; skip: boolean }
 export interface Draft {
@@ -23,34 +25,17 @@ export interface Draft {
 /** Marked as provisional wherever they appear until the couple confirms them. */
 export const PROVISIONAL = { guests: 100, budgetCents: 25_000_00 }
 
-const entry = (targetCents: number): CategoryEntry => ({ targetCents, quoteCents: null, basis: 'total', minimumCents: null, locked: false, booked: false, skip: false })
+const OPTIONAL: CategoryId[] = ['video', 'coordination']
+const entry = (): CategoryEntry => ({ targetCents: null, quoteCents: null, basis: 'total', minimumCents: null, locked: false, booked: false, skip: false })
 
 export function newDraft(o: { guests?: number | null; budgetCents?: number | null } = {}): Draft {
   const budgetCents = o.budgetCents ?? PROVISIONAL.budgetCents
-  const t = allocate(budgetCents, ILLUSTRATIVE_SHARES)
   return {
     version: DRAFT_VERSION, updatedAt: '', guests: o.guests ?? PROVISIONAL.guests, guestsAssumed: o.guests == null,
     budgetCents, budgetAssumed: o.budgetCents == null, seatsPerTable: 8, place: '', season: '', style: '', date: '', mustHaves: [],
-    categories: Object.fromEntries(CATEGORIES.map(([id]) => [id, { ...entry(t[id]), skip: t[id] === 0 }])) as Draft['categories'],
+    categories: Object.fromEntries(CATEGORIES.map(([id]) => [id, { ...entry(), skip: OPTIONAL.includes(id) }])) as Draft['categories'],
     fees: {}, serviceBps: 0, taxBps: 0, taxable: [], contingencyBps: 0,
   }
-}
-
-/** New budget: re-split the open categories only. Locked, quoted and must-have lines never move. */
-export function rebudget(d: Draft, budgetCents: number): Draft {
-  const held = (id: CategoryId) => { const c = d.categories[id]; return c.locked || c.quoteCents !== null || d.mustHaves.includes(id) || c.skip }
-  const open = CATEGORIES.map(([id]) => id).filter((id) => !held(id))
-  const heldTotal = CATEGORIES.reduce((s, [id]) => (held(id) && !d.categories[id].skip ? s + (d.categories[id].targetCents ?? 0) : s), 0)
-  const pool = Math.max(0, budgetCents - heldTotal)
-  const weight = open.reduce((s, id) => s + (ILLUSTRATIVE_SHARES[id] || 100), 0)
-  const next = { ...d.categories }
-  let used = 0
-  open.forEach((id, i) => {
-    const t = i === open.length - 1 ? pool - used : Math.floor((pool * (ILLUSTRATIVE_SHARES[id] || 100)) / weight)
-    used += t
-    next[id] = { ...next[id], targetCents: t }
-  })
-  return { ...d, budgetCents, budgetAssumed: false, categories: next }
 }
 
 const FEE_COVERS: Partial<Record<FeeId, CategoryId>> = { chairs: 'rentals', rain: 'weather' }
@@ -69,7 +54,7 @@ export function draftToPlan(d: Draft): Plan {
       inclusion: c.skip ? 'inapplicable' as const : covered ? 'included' as const : 'excluded' as const,
       minimumCents: c.minimumCents ?? undefined,
       taxable: d.taxable.includes(id),
-      source: c.quoteCents !== null ? 'Your quote' : 'Spending target', locked: c.locked || d.mustHaves.includes(id),
+      source: c.quoteCents !== null ? 'Your quote' : cents === null ? 'No price yet' : 'Your target', locked: c.locked || d.mustHaves.includes(id),
     }
   })
   return {
@@ -79,11 +64,20 @@ export function draftToPlan(d: Draft): Plan {
   }
 }
 
+/** Lines the couple still needs a price for, must-haves first. */
+export function unpriced(d: Draft): CategoryId[] {
+  const lines = draftToPlan(d).lines
+  const open = lines.filter((l) => l.inclusion === 'excluded' && l.rate === null).map((l) => l.category)
+  return [...open.filter((id) => d.mustHaves.includes(id)), ...open.filter((id) => !d.mustHaves.includes(id))]
+}
+
 export function assumptions(d: Draft): string[] {
   const a: string[] = []
   if (d.guestsAssumed) a.push(`Guest count of ${d.guests} is a placeholder. Change it when you know more.`)
   if (d.budgetAssumed) a.push('The budget is a placeholder, not a recommendation. Replace it with your own ceiling.')
-  a.push('Spending targets split your budget by editable shares. They are not local prices.')
+  a.push('Every amount here is one you typed in. We do not guess what a vendor will charge.')
+  const open = unpriced(d).length
+  if (open) a.push(`${open} ${open === 1 ? 'line has' : 'lines have'} no price yet, so the total will go up.`)
   if (!d.serviceBps) a.push('No service charge has been added. Ask each vendor.')
   if (!d.taxBps || !d.taxable.length) a.push('Sales tax is not included. Ask each vendor what is taxable.')
   return a
@@ -96,7 +90,7 @@ const text = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\u0
 export function parseDraft(v: unknown): Draft | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
-  if (o.version !== DRAFT_VERSION || !Number.isInteger(o.guests) || o.guests < 0 || o.guests > 5000 || !isCents(o.budgetCents)) return null
+  if ((o.version !== 1 && o.version !== DRAFT_VERSION) || !Number.isInteger(o.guests) || o.guests < 0 || o.guests > 5000 || !isCents(o.budgetCents)) return null
   const d = newDraft({ guests: o.guests, budgetCents: o.budgetCents })
   d.guestsAssumed = !!o.guestsAssumed; d.budgetAssumed = !!o.budgetAssumed
   d.updatedAt = text(o.updatedAt, 40)
@@ -109,7 +103,7 @@ export function parseDraft(v: unknown): Draft | null {
   for (const id of ids) {
     const c = o.categories && typeof o.categories === 'object' ? o.categories[id] : null
     if (c && typeof c === 'object') d.categories[id] = {
-      targetCents: orNull(c.targetCents), quoteCents: orNull(c.quoteCents), basis: c.basis === 'per_person' ? 'per_person' : 'total',
+      targetCents: o.version === 1 ? null : orNull(c.targetCents), quoteCents: orNull(c.quoteCents), basis: c.basis === 'per_person' ? 'per_person' : 'total',
       minimumCents: orNull(c.minimumCents), locked: !!c.locked, booked: !!c.booked, skip: !!c.skip,
     }
   }

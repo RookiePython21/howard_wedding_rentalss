@@ -63,3 +63,7 @@
 @media(min-width:960px){.plan .scroll .shot{min-width:0}.plan .fill{min-height:calc(100vh - 80px)}}
 @media(min-width:700px){.plan .photo:before{background:linear-gradient(90deg,rgb(35 23 9/.82),rgb(35 23 9/.7) 48%,rgb(35 23 9/.15)),var(--lg) var(--at,center)/cover}.plan .cta:before{background:radial-gradient(ellipse at center,rgb(35 23 9/.82) 30%,rgb(35 23 9/.4) 80%),var(--lg) var(--at,center)/cover}.plan .dash:before{background:linear-gradient(rgb(44 31 14/.72),rgb(44 31 14/.82)),url(/plan/photo/reception.webp) center 42%/cover}.plan .fcols{grid-template-columns:2fr 1fr 1fr;gap:48px}.plan .mark img{height:70px}}
 @media print{.plan .dash:before{display:none}.plan .dtop h1{color:var(--ink)}.plan header,.plan footer,.plan .sticky,.plan .noprint{display:none!important}}
+/* Town budget form */
+.plan .budget .field{margin-bottom:16px}.plan .trio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px}.plan .trio>:first-child{grid-column:1/-1}.plan .budget fieldset{margin-bottom:12px}.plan .picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.plan .picks .tick{padding:8px 0}.plan .tips{font-size:15px;padding:14px 0 0}
+@media(min-width:700px){.plan .trio{grid-template-columns:minmax(0,1fr) 92px 104px}.plan .trio>:first-child{grid-column:auto}}
+.plan .after{display:grid;gap:16px}.plan .after h2{font-size:26px}.plan .after .last{margin:0}

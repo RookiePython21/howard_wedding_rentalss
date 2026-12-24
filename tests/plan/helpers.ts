@@ -46,13 +46,14 @@ export class FakeStripe {
 let shared: Promise<Db> | null = null
 async function cleanDb() { // one engine per process, emptied between tests
   const db = await (shared ??= pgliteDb())
-  await db.query('truncate plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads cascade')
+  await db.query('truncate plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads, plan_town_lists, plan_budgets, plan_ai_spend cascade')
   return db
 }
 export async function setup(env: Record<string, string> = {}) {
+  const pending: Promise<unknown>[] = []; const settled = async () => { while (pending.length) await pending.shift() }
   const db = await cleanDb(); const stripe = new FakeStripe()
   const c = config({ PLAN_STRIPE_SECRET_KEY: 'sk_test_unit', PLAN_STRIPE_WEBHOOK_SECRET: WH, PLAN_SIGNING_SECRET: 'x'.repeat(40), PLAN_ADMIN_TOKEN: 'a'.repeat(30), CRON_SECRET: 'cron-secret', PLAN_CHECKOUT_ENABLED: 'yes', PLAN_ORIGIN: 'https://shop.test', ...env } as any)
-  const deps: Deps = { db, stripe: stripe as any, config: c, reportPdf: async (d) => buildReportPdf(d) }
+  const deps: Deps = { db, stripe: stripe as any, config: c, reportPdf: async (d) => buildReportPdf(d), findVendors: null, background: (p) => { pending.push(p) } }
   for (const t of ['venue', 'planner', 'complete']) await db.query(`insert into plan_files(id,tier,version,sha256,name,label,mime,size,body) values($1,$2,'1','x',$3,$3,'text/plain',3,$4)`, [`f-${t}`, t, `${t}.txt`, new Uint8Array([1, 2, 3])])
   const browser = () => {
     let cookie = ''
@@ -70,5 +71,5 @@ export async function setup(env: Record<string, string> = {}) {
     const r = await b.buy(tier, cents, undefined, extra); if (r.status !== 200) throw new Error(JSON.stringify(r.body))
     const s = stripe.pay(r.body.url.split('/').pop(), email); const w = await hook('checkout.session.completed', s); return { s, w, order: s.client_reference_id as string }
   }
-  return { db, stripe, deps, browser, hook, complete }
+  return { db, stripe, deps, settled, browser, hook, complete }
 }

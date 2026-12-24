@@ -1,6 +1,8 @@
 import { handle } from '../../server/plan/handlers.js'
 import { productionDeps } from '../../server/plan/deps.js'
 
+export const config = { maxDuration: 300 } // town budgets keep searching after the reply is sent
+
 async function run(req: Request): Promise<Response> {
   const deps = productionDeps()
   if (!deps) {

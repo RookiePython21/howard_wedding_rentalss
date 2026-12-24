@@ -8,9 +8,11 @@ import { drainMail, enqueue } from './mail.js'
 import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, queueFollowups } from './followups.js'
 import { adminPage, adminReport } from './admin.js'
 import { CURRENCY, includedTiers, isTier, quoteFor, TIERS, type Tier } from '../../src/plan/catalog.js'
+import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
+import { budgetStatus, budgetUpkeep, runBudget, type BudgetDeps } from './budgets.js'
 import { parseDraft } from '../../src/plan/draft.js'
 
-export interface Deps { db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
+export interface Deps extends BudgetDeps { background: (work: Promise<unknown>) => void; db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
 type Ctx = Deps & { req: Request; url: URL }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -54,7 +56,7 @@ async function me(x: Ctx) {
   const { v, headers } = await viewer(x, false)
   const tier = v ? ownedTier(await entitlements(x.db, v)) : null
   return json({
-    tier, verifiedEmail: !!v?.customerId, checkoutEnabled: x.config.checkoutEnabled, testMode: !x.config.live, mailEnabled: !!(x.config.mailKey && x.config.mailFrom),
+    tier, verifiedEmail: !!v?.customerId, checkoutEnabled: x.config.checkoutEnabled, testMode: !x.config.live, mailEnabled: !!(x.config.mailKey && x.config.mailFrom), budgetsOpen: budgetsOpen(x),
     refundTerms: x.config.refundTerms || null, taxEnabled: x.config.taxEnabled, supportEmail: x.config.supportEmail,
     quotes: Object.fromEntries((Object.keys(TIERS) as Tier[]).map((t) => [t, quoteFor(t, tier)])),
   }, 200, headers)
@@ -241,6 +243,42 @@ async function exchange(x: Ctx) {
   return next ? json({ ok: true, next }, 200, headers) : fail(400, 'link', 'This link was already used or has expired. Ask for a new one below.')
 }
 
+async function optIn(x: Ctx, customerId: string, session: string) {
+  await x.db.query(`insert into plan_consents(customer_id,purpose,text_version) select $1,$2,$3 where not exists(select 1 from plan_consents where customer_id=$1 and purpose=$2 and withdrawn_at is null)`, [customerId, CONSENT_PURPOSE, CONSENT_TEXT_VERSION])
+  await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [session])
+}
+
+const budgetsOpen = (x: Ctx) => !!(x.findVendors && x.config.budgetDailyUsd > 0 && x.config.mailKey && x.config.mailFrom)
+const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch((e) => console.error('plan budget: run failed', String((e as Error).message).slice(0, 200))))
+
+/** Free town budget. Answers at once; the search runs on and the budget goes out by email. */
+async function budget(x: Ctx) {
+  const b = await body(x.req, 5000)
+  const town = cleanTown(b.town), email = cleanEmail(b.email), guests = b.guests
+  const categories = Array.isArray(b.categories) ? [...new Set(b.categories.filter(isPick))] : []
+  if (!town || !STATES.includes(b.state)) return fail(400, 'town', 'Enter the town and state for your wedding.')
+  if (!Number.isInteger(guests) || guests < 1 || guests > 5000) return fail(400, 'guests', 'Enter a guest count from 1 to 5,000.')
+  if (!categories.length) return fail(400, 'categories', 'Pick at least one thing you need.')
+  if (!email) return fail(400, 'email', 'Enter a valid email address.')
+  if (!budgetsOpen(x)) return fail(503, 'closed', 'Budgets are not open right now. Please try again later.')
+  if (await limited(x.db, 'budget-ip', ip(x.req), 4, 3600) || await limited(x.db, 'budget-email', email, 4, 86400)) return fail(429, 'slow_down', 'You have asked for a few budgets already. Please try again tomorrow.')
+  const { v, headers } = await viewer(x, true)
+  const customerId = await upsertCustomer(x.db, email), id = newId('bud')
+  if (b.marketing === true) await optIn(x, customerId, v!.hash)
+  await x.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories) values($1,$2,$3,$4,$5,$6,$7)`, [id, customerId, v!.hash, town, b.state, guests, JSON.stringify(categories)])
+  await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])
+  startBudget(x, id)
+  return json({ id, total: categories.length }, 200, headers)
+}
+async function budgetProgress(x: Ctx) {
+  const { v } = await viewer(x, false), id = x.url.searchParams.get('id') ?? ''
+  const s = v && await budgetStatus(x, id, v.hash)
+  if (!s) return fail(404, 'not_found', 'We could not find that budget in this browser.')
+  // Picks up a search that died or was put off. The first seconds are left alone so the first run can claim its work.
+  if (s.idle && !(await limited(x.db, 'budget-kick', id, 1, 60))) startBudget(x, id)
+  return json({ status: s.status, done: s.done, total: s.total })
+}
+
 async function report(x: Ctx) {
   const b = await body(x.req)
   const email = cleanEmail(b.email); const draft = parseDraft(b.draft)
@@ -251,10 +289,7 @@ async function report(x: Ctx) {
   const { v, headers } = await viewer(x, true)
   const pdf = Buffer.from(await x.reportPdf(draft)).toString('base64')
   const customerId = await upsertCustomer(x.db, email)
-  if (b.marketing === true) {
-    await x.db.query(`insert into plan_consents(customer_id,purpose,text_version) select $1,$2,$3 where not exists(select 1 from plan_consents where customer_id=$1 and purpose=$2 and withdrawn_at is null)`, [customerId, CONSENT_PURPOSE, CONSENT_TEXT_VERSION])
-    await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [v!.hash])
-  }
+  if (b.marketing === true) await optIn(x, customerId, v!.hash)
   const dedupe = `report:${newId('r')}`
   await enqueue(x.db, { dedupe, template: 'report', to: email, customerId, payload: { pdf } }) // attachment is erased once sent
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_email',$1)`, [v!.hash])
@@ -295,7 +330,8 @@ async function cron(x: Ctx) {
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const queued = await queueFollowups(x.db, x.config)
   const mail = await drainMail(x.db, x.config)
-  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template='report' and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
+  for (const id of await budgetUpkeep(x)) startBudget(x, id)
+  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
   return json({ reconciled, queued, mail })
@@ -312,8 +348,8 @@ async function admin(x: Ctx) {
 }
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
-  GET: { me, order, files, download, unsubscribe, cron, admin },
-  POST: { checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
+  GET: { me, 'budget-status': budgetProgress, order, files, download, unsubscribe, cron, admin },
+  POST: { budget, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)

@@ -1,0 +1,26 @@
+{
+ "caterers": [
+  {"name":"Sample Smokehouse","town":"Springfield","state":"KY","website":"https://example.com/smokehouse","phone":"2705550101","price":"$12.45 to $23.25 per person","covers":"Meat, three sides, bread. Drinks, delivery and tax are extra.","pricePage":"https://example.com/smokehouse/menu","low":12.45,"high":23.25,"unit":"per_guest"},
+  {"name":"Sample Barbecue","town":"Springfield","state":"KY","website":"https://example.com/bbq","phone":"2705550102","price":"$7.95 to $16.95 per person","covers":"One to three meats, sides, plates.","pricePage":"https://example.com/bbq/catering","low":7.95,"high":16.95,"unit":"per_guest"},
+  {"name":"Sample Catering Co.","town":"Fairview","state":"KY","website":"https://example.com/catering","phone":null,"price":"From $17 per person","covers":"Buffet, no staff on site.","pricePage":"https://example.com/catering/weddings","low":17,"high":null,"unit":"per_guest"},
+  {"name":"The Sample House","town":"Springfield","state":"KY","website":"https://example.com/house","phone":"2705550104","price":null,"covers":null,"pricePage":null,"low":null,"high":null,"unit":"flat"}
+ ],
+ "photographers": [
+  {"name":"Sample Photo One","town":"Springfield","state":"KY","website":"https://example.com/p1","phone":"2705550111","price":"From $2,000","covers":"Engagement session and 5 hours.","pricePage":"https://example.com/p1/pricing","low":2000,"high":null,"unit":"flat"},
+  {"name":"Sample Photo Two","town":"Springfield","state":"KY","website":"https://example.com/p2","phone":null,"price":"From $2,600","covers":"6 hours, gallery and album.","pricePage":"https://example.com/p2/pricing","low":2600,"high":null,"unit":"flat"},
+  {"name":"Sample Photo Three","town":"Fairview","state":"KY","website":"https://example.com/p3","phone":"2705550113","price":"From $1,500","covers":"4 or more hours.","pricePage":"https://example.com/p3/pricing","low":1500,"high":null,"unit":"flat"},
+  {"name":"Sample Photo Four","town":"Fairview","state":"KY","website":"https://example.com/p4","phone":"2705550114","price":"From $1,500 (from $750 for micro weddings)","covers":"3 hours, one location.","pricePage":"https://example.com/p4/pricing","low":1500,"high":null,"unit":"flat"},
+  {"name":"Sample Photo Five","town":"Springfield","state":"KY","website":"https://example.com/p5","phone":"2705550115","price":"From $1,197","covers":"Hours not stated.","pricePage":"https://example.com/p5/pricing","low":1197,"high":null,"unit":"flat"}
+ ],
+ "djs": [
+  {"name":"Sample Sound","town":"Springfield","state":"KY","website":"https://example.com/d1","phone":"2705550121","price":"From $1,550","covers":"Up to 6 hours. Travel is extra.","pricePage":"https://example.com/d1/pricing","low":1550,"high":null,"unit":"flat"},
+  {"name":"Sample DJ","town":"Springfield","state":"KY","website":"https://example.com/d2","phone":"2705550122","price":"From $599","covers":"Up to 4 hours. Ceremony is extra.","pricePage":"https://example.com/d2/pricing","low":599,"high":null,"unit":"flat"},
+  {"name":"Sample Beats","town":"Fairview","state":"KY","website":"https://example.com/d3","phone":"2705550123","price":"$900 reception only","covers":"Sound, uplighting.","pricePage":"https://example.com/d3/pricing","low":900,"high":null,"unit":"flat"},
+  {"name":"Sample Party DJ","town":"Fairview","state":"KY","website":"https://example.com/d4","phone":"2705550124","price":"$995 to $1,795","covers":"DJ, lighting.","pricePage":"https://example.com/d4/pricing","low":995,"high":1795,"unit":"flat"},
+  {"name":"Sample & Sons <DJs>","town":"Springfield","state":"KY","website":"https://example.com/d5","phone":"2705550125","price":null,"covers":null,"pricePage":null,"low":null,"high":null,"unit":"flat"}
+ ],
+ "venues": [
+  {"name":"Sample Garden","town":"Springfield","state":"KY","website":"https://example.com/v1","phone":"2705550131","price":"$1,500 to $5,000","covers":"Grounds for up to 150 people.","pricePage":"https://example.com/v1/weddings","low":1500,"high":5000,"unit":"flat"},
+  {"name":"Sample Farm","town":"Fairview","state":"KY","website":"https://example.com/v2","phone":"2705550132","price":"From $9,950","covers":"8 AM to 11 PM, up to 250 guests.","pricePage":"https://example.com/v2/pricing","low":9950,"high":null,"unit":"flat"}
+ ]
+}

@@ -22,6 +22,9 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',
     metaPixelId: env.VITE_META_PIXEL_ID ?? '',
     metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',
+    // Town budgets. Off until a key is set. The dollar cap covers any 24 hours, all visitors together.
+    aiKey: env.PLAN_ANTHROPIC_API_KEY ?? '',
+    budgetDailyUsd: Number(env.PLAN_BUDGET_DAILY_USD ?? 0) || 0,
     retentionDays: 7,
   }
 }

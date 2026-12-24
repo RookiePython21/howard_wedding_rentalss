@@ -1,11 +1,12 @@
 import type { Config } from './config.js'
 import type { Db, Q, Row } from './db.js'
 import { mailHtml } from './mailhtml.js'
+import { budgetEmail, type BudgetMail } from './budgetmail.js'
 import { TIERS, usd, type Tier } from '../../src/plan/catalog.js'
 
-export type Template = 'receipt' | 'restore' | 'report' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
+export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
 const COMMERCIAL: Template[] = ['free_1', 'free_2', 'free_3', 'kit_1', 'planner_1', 'abandoned']
-interface Mail { subject: string; text: string; attachments?: { filename: string; content: string }[] }
+interface Mail { subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
 
 export async function enqueue(q: Q, m: { dedupe: string; template: Template; to: string; customerId?: string | null; orderId?: string | null; payload?: object }) {
   const r = await q.query(
@@ -26,6 +27,7 @@ export function render(template: Template, p: Row, c: Config): Mail {
     }
     case 'restore': return { subject: 'Your sign-in link', text: `Use this link to open your files. It works once and expires in 30 minutes.\n\n${link(`/plan/access#token=${p.token}`)}\n\nIf you did not ask for this, you can ignore it.${help}` }
     case 'report': return { subject: 'Your wedding budget report', text: `Your two-page report is attached. Every amount in it is one you entered.\n\nEdit it any time:\n${link('/plan/results')}\n\nWe only used this address to send the report.${help}`, attachments: [{ filename: 'Wedding-Budget-Report.pdf', content: p.pdf }] }
+    case 'budget': return budgetEmail(p as BudgetMail, c.origin, c.supportEmail)
     case 'free_1': return { subject: 'Does the venue price include the chairs?', text: `Before you compare two venues, ask what is inside each price: setup, teardown, chairs, and any food or bar minimum.\n\nHere is a message you can copy:\n"Could you quote ${p.guests ?? 120} guests with chairs, setup and cleanup included? Please separate required fees from refundable deposits."\n\nCompare two sample venues: ${link('/plan/venues')}${foot}` }
     case 'free_2': return { subject: 'How a $4,000 venue became $5,400', text: `In our example, Venue A costs $4,000. Chairs, setup and cleaning add $1,400, so it comes to $5,400.\n\nVenue B costs $5,100 with all three included. On the same terms, it is $300 less.\n\nThe Venue & Budget Kit does this for up to five real quotes. $9, one time: ${link('/plan/venues')}${foot}` }
     case 'free_3': return { subject: 'What changes if 20 more people come?', text: `At $75 a plate, 20 more dinners adds $1,500 before fees and taxes.\n\nThe exception is a food minimum. If you were already paying up to the minimum, those extra dinners may add nothing.\n\nSee how the planner tracks it: ${link('/plan/planner')}${foot}` }
@@ -52,7 +54,7 @@ export async function drainMail(db: Db, c: Config, limit = 20, only?: string): P
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `plan-mail-${m.id}` },
-        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: mailHtml(body, c.origin),
+        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: body.html ?? mailHtml(body, c.origin),
           ...(m.commercial ? { headers: { 'List-Unsubscribe': `<${c.origin}/api/plan/unsubscribe?t=${m.payload.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }),
       })
       if (!r.ok) throw new Error(`mail provider returned ${r.status}`)

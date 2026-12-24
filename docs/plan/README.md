@@ -14,6 +14,15 @@ Off by default. With `VITE_PLAN_SHOP` unset, the nav link, the /shop card, the s
 
 The daily cron job retries mail and catches missed webhooks. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
 
+## Free town budget (/plan/cost)
+The couple gives town, state, guests, picks and email. `POST /api/plan/budget` answers at once, then the search runs in the background (60 to 90 seconds a category, 300 second limit) and one email goes out. For each category: the mean of the posted prices, less $1,000 to plus $1,000, never below the cheapest posted price. Per-guest prices are multiplied by the guest count. No posted price means no range. Math is in `src/plan/budget.ts`, search in `server/plan/vendors.ts`.
+- Needs `PLAN_ANTHROPIC_API_KEY`, `PLAN_BUDGET_DAILY_USD` (dollar limit for any 24 hours, all visitors) and working email. Without them the page says budgets are not open.
+- New tables: run step 3 again before deploying.
+- A town and category is searched once every 30 days, then reused. A new search costs about $0.45 to $0.95.
+- Over the limit, requests wait. The daily cron job finishes them. Requests are erased after 30 days.
+- Try it: `scripts/plan-dev.ts --budget demo` (made-up vendors, free) or `--budget live` (real search, costs money). Emails are written to a folder, not sent.
+- Turn off: remove `PLAN_BUDGET_DAILY_USD` and redeploy.
+
 ## Switches
 | Name | Effect |
 |---|---|

@@ -5,7 +5,7 @@ import { buyLabel, creditLine, quoteFor, TIERS, TIER_ORDER, usd, type Tier } fro
 import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me } from './client'
 import './plan.css'
 
-const DEFAULT: Me = { tier: null, checkoutEnabled: false, testMode: false, mailEnabled: false, refundTerms: null, taxEnabled: false, verifiedEmail: false, supportEmail: 'contact@howardweddingrentals.com', quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, null)])) as Me['quotes'] }
+const DEFAULT: Me = { tier: null, checkoutEnabled: false, testMode: false, mailEnabled: false, budgetsOpen: true, refundTerms: null, taxEnabled: false, verifiedEmail: false, supportEmail: 'contact@howardweddingrentals.com', quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, null)])) as Me['quotes'] }
 const Ctx = createContext<{ me: Me; ready: boolean; failed: boolean; refresh: () => Promise<void> }>({ me: DEFAULT, ready: false, failed: false, refresh: async () => undefined })
 export const usePlan = () => useContext(Ctx)
 
@@ -26,14 +26,14 @@ export function Shell({ title, description, noindex, sticky, children }: { title
         <header className="top"><div className="wrap">
           <Link to="/" className="mark" aria-label="Howard Wedding Rentals home"><img src="/plan/logo.webp" width={420} height={156} alt="" /></Link>
           <nav aria-label="Planning tools"><ul>
-            <li><NavLink to="/plan/cost">Free report</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Planner</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
+            <li><NavLink to="/plan/cost">Free budget</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Planner</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
           </ul></nav>
         </div></header>
         <main>{children}</main>
         <footer className="end"><div className="wrap">
           <div className="fcols">
             <div><h2>Howard Wedding Rentals</h2><p>Planning tools from the same team that rents church pews for weddings. Use them for a wedding anywhere. You do not need to rent anything from us.</p></div>
-            <div><h2>Planning tools</h2><ul><li><Link to="/plan/cost">Free budget report</Link></li><li><Link to="/seating-chart-tool">Free seating chart tool</Link></li><li><Link to="/plan/access">Find my purchases</Link></li></ul></div>
+            <div><h2>Planning tools</h2><ul><li><Link to="/plan/cost">Free wedding budget</Link></li><li><Link to="/seating-chart-tool">Free seating chart tool</Link></li><li><Link to="/plan/access">Find my purchases</Link></li></ul></div>
             <div><h2>Contact us</h2><ul><li><a href={`mailto:${me.supportEmail}`}>Get help by email</a></li><li><Link to="/privacy">Privacy</Link></li><li><Link to="/terms-of-service">Terms</Link></li></ul></div>
           </div><p className="fend">© {new Date().getFullYear()} Howard Wedding Rentals</p>
         </div></footer>
@@ -50,7 +50,7 @@ export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
   useEffect(() => { if (!early || !ready) return; setEarly(false); if (me.checkoutEnabled && !failed && !q.owned && !q.prior) void buy() }, [early, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   if (q.owned) return <Link className={`btn${alt ? ' alt' : ''}`} to="/plan/order">Open my files</Link>
   if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
-  if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free report is open now. <Link to="/plan/cost">Build your free report</Link></p>
+  if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free budget is open now. <Link to="/plan/cost">Get your free budget</Link></p>
   return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
   async function buy() {
     setBusy(true); setErr(''); if (q.prior) track('upgrade_click', tier)

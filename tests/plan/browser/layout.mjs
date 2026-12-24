@@ -13,7 +13,7 @@ await Promise.all([[320, 640], [390, 844], [768, 1024], [1440, 900]].map(async (
     t.on('console', (m) => m.type() === 'error' && !/facebook|google|firebase|net::ERR/i.test(m.text() + m.location().url) && errs.push(m.text().slice(0, 200))); t.on('pageerror', (e) => errs.push(String(e).slice(0, 200)))
     if (p === 'results' && !made) { // make a report the way a person does
       await t.goto(`${base}/plan/cost`, { waitUntil: 'load' }); await t.waitForFunction(() => !document.querySelector('.test') || true); await new Promise((r) => setTimeout(r, 600))
-      const [g, m] = await t.$$('#intake input[inputmode]'); await g.type('120'); await m.type('25000'); await t.click('#build'); await t.waitForFunction(() => location.pathname === '/plan/results'); made = true
+      await t.type('#town', 'Springfield'); await t.select('#state', 'KY'); await t.type('#guests input', '120'); await t.click('fieldset input'); await t.type('#email', `w${w}@example.com`); await t.click('#build'); await t.waitForSelector('#intake a[href="/plan/results"]'); await t.$eval('#intake a[href="/plan/results"]', (e) => e.click()); await t.waitForFunction(() => location.pathname === '/plan/results'); made = true
     } else await t.goto(`${base}/plan/${p}`, { waitUntil: 'load' })
     await t.waitForSelector('#main-cta .btn, #intake input, .sheet input, .hero .btn', { timeout: 5000 }).catch(() => undefined); await new Promise((r) => setTimeout(r, 900))
     if (w === 390) { const broken = await t.evaluate(async () => { const o = []; for (const i of document.querySelectorAll('.plan img')) { i.loading = 'eager'; await i.decode().catch(() => o.push(i.src)) } return o }); ok(!broken.length, `${p} broken images ${broken}`) }

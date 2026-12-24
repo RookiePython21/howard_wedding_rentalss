@@ -31,7 +31,7 @@ export function track(name: EventName, sku?: Tier, arm?: string) {
   void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant: arm ?? activeArm(), route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
 }
 
-export interface Me { tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
+export interface Me { tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; budgetsOpen: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
 export interface FileRow { id: string; tier: Tier; name: string; label: string; size: number; version: string; url: string }
 export interface OrderInfo { order: string; status: string; tier: Tier; prior: OwnedTier; subtotalCents: number; taxCents: number; paidCents: number; purchase: null | { eventId: string; valueCents: number; sku: Tier } }
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string, public data: any) { super(message) } } // eslint-disable-line @typescript-eslint/no-explicit-any

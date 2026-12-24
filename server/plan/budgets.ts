@@ -1,0 +1,98 @@
+// The free town budget: takes a request, finds vendors in the background, then emails the budget.
+// Results are kept per town and category for 30 days, so the next couple in that town costs nothing.
+import type { Config } from './config.js'
+import type { Db, Q } from './db.js'
+import { drainMail, enqueue } from './mail.js'
+import type { FindVendors } from './vendors.js'
+import type { Pick, Vendor } from '../../src/plan/budget.js'
+
+export interface BudgetDeps { db: Db; config: Config; findVendors: FindVendors | null }
+export const FRESH_DAYS = 30
+const LEASE = 330 // seconds. A search is stopped at 270, so an older one has died
+const RESERVE = 0.9 // dollars held for each search until its real cost is known. Highest seen on this model: $0.95 with the wider search
+const MAX_TRIES = 2
+const key = (town: string, state: string, cat: string) => `${town.toLowerCase()}|${state}|${cat}`
+
+type Claim = { spendId: number } | 'ready' | 'busy' | 'failed' | 'capped'
+async function claim(d: BudgetDeps, town: string, state: string, cat: Pick): Promise<Claim> {
+  const id = key(town, state, cat)
+  return d.db.tx(async (q) => {
+    await q.query(`select pg_advisory_xact_lock(hashtext('plan-town-lists'))`) // one at a time, so the daily limit holds
+    await q.query(`insert into plan_town_lists(id,town,state,category) values($1,$2,$3,$4) on conflict do nothing`, [id, town, state, cat])
+    const r = (await q.query(`select *, updated_at > now()-make_interval(days=>$2) fresh, updated_at > now()-interval '20 hours' recent, lease_until > now() leased from plan_town_lists where id=$1`, [id, FRESH_DAYS])).rows[0]
+    if (r.status === 'ready' && r.fresh) return 'ready'
+    if (r.status === 'working' && r.leased) return 'busy'
+    const tries = r.recent && r.status !== 'ready' ? r.attempts : 0
+    if (tries >= MAX_TRIES) { if (r.status !== 'failed') await q.query(`update plan_town_lists set status='failed' where id=$1`, [id]); return 'failed' }
+    const spent = Number((await q.query(`select coalesce(sum(usd),0) s from plan_ai_spend where created_at > now()-interval '24 hours'`)).rows[0].s)
+    if (spent + RESERVE > d.config.budgetDailyUsd) return 'capped'
+    await q.query(`update plan_town_lists set status='working', attempts=$2, lease_until=now()+make_interval(secs=>$3), updated_at=now() where id=$1`, [id, tries + 1, LEASE])
+    return { spendId: (await q.query(`insert into plan_ai_spend(what,usd) values($1,$2) returning id`, [id, RESERVE])).rows[0].id as number }
+  })
+}
+
+async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signal: AbortSignal, t0: number): Promise<void> {
+  for (;;) {
+    const c = await claim(d, town, state, cat)
+    if (typeof c === 'string') return
+    const id = key(town, state, cat); let usd = 0
+    try {
+      const vendors = await d.findVendors!({ town, state, category: cat, signal, onSpend: (n) => { usd += n } })
+      await d.db.query(`update plan_town_lists set status='ready', data=$2, attempts=0, lease_until=null, updated_at=now() where id=$1`, [id, JSON.stringify(vendors)])
+      await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, usd])
+      return
+    } catch (e) {
+      console.error('plan budget: search failed', cat, String((e as Error).message).slice(0, 200))
+      // A stopped search may have cost more than was reported, so the held amount stays if it is higher.
+      await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, signal.aborted ? Math.max(usd, RESERVE) : usd])
+      await d.db.query(`update plan_town_lists set status=case when attempts>=$2 then 'failed' else 'queued' end, lease_until=null, updated_at=now() where id=$1`, [id, MAX_TRIES])
+      if (signal.aborted || Date.now() - t0 > 90_000) return // the page or the daily job picks it up again
+    }
+  }
+}
+
+const listsFor = async (q: Q, b: any) => (await q.query(`select category, status, data, lease_until > now() leased from plan_town_lists where id = any($1::text[])`, [b.categories.map((c: string) => key(b.town, b.state, c))])).rows // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Sends every waiting budget in this town whose lists are all settled. Marked and queued together, so it goes out once. */
+async function finish(d: BudgetDeps, town: string, state: string) {
+  const waiting = (await d.db.query(`select id from plan_budgets where status='working' and lower(town)=lower($1) and state=$2`, [town, state])).rows
+  for (const { id } of waiting) {
+    const dedupe = await d.db.tx(async (q) => {
+      const b = (await q.query(`select b.*, c.email from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1 and b.status='working' for update of b`, [id])).rows[0]
+      if (!b) return null
+      const lists = await listsFor(q, b), at = (c: string) => lists.find((l) => l.category === c)
+      if (!b.categories.every((c: string) => ['ready', 'failed'].includes(at(c)?.status))) return null
+      if (b.categories.every((c: string) => at(c)!.status === 'failed')) return null // nothing worked: try again tomorrow instead of sending an empty budget
+      const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)!.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
+      await q.query(`update plan_budgets set status='sent', sent_at=now() where id=$1`, [id])
+      const key = `budget:${id}`
+      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) } })
+      return key
+    })
+    if (dedupe) await drainMail(d.db, d.config, 1, dedupe)
+  }
+}
+
+export async function runBudget(d: BudgetDeps, id: string): Promise<void> {
+  const b = (await d.db.query(`select * from plan_budgets where id=$1 and status='working'`, [id])).rows[0]
+  if (!b || !d.findVendors) return
+  const t0 = Date.now(), signal = AbortSignal.timeout(270_000)
+  // Each finished list may complete an email, so check after every one.
+  await Promise.all(b.categories.map(async (c: Pick) => { await fill(d, b.town, b.state, c, signal, t0); await finish(d, b.town, b.state) }))
+}
+
+export async function budgetStatus(d: BudgetDeps, id: string, session: string) {
+  const b = (await d.db.query(`select * from plan_budgets where id=$1 and session_hash=$2`, [id, session])).rows[0]
+  if (!b) return null
+  const lists = await listsFor(d.db, b)
+  // Idle means nothing is running for this couple, so a fresh run should be started.
+  return { status: b.status as string, done: lists.filter((l) => l.status === 'ready').length, total: b.categories.length as number, idle: b.status === 'working' && !lists.some((l) => l.status === 'working' && l.leased) }
+}
+
+/** Daily: finish anything left over, then forget old requests. */
+export async function budgetUpkeep(d: BudgetDeps): Promise<string[]> {
+  await d.db.query(`update plan_budgets set status='failed' where status='working' and created_at < now()-interval '4 days'`)
+  await d.db.query(`delete from plan_budgets where created_at < now()-interval '30 days'`)
+  await d.db.query(`delete from plan_ai_spend where created_at < now()-interval '400 days'`)
+  return (await d.db.query(`select id from plan_budgets where status='working' order by created_at limit 5`)).rows.map((r) => r.id)
+}

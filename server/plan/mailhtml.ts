@@ -2,7 +2,7 @@
 // Email apps ignore style sheets, so every style is inline. Pictures come from the live site.
 const INK = '#2c1f0e', GOLD = '#c9a96e', LINK = '#7d5a1f', SERIF = "'Playfair Display',Georgia,'Times New Roman',serif", SANS = 'Raleway,Arial,Helvetica,sans-serif'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const LABELS: [RegExp, string][] = [[/\/plan\/order/, 'Open my files'], [/\/plan\/access#/, 'Sign in and open my files'], [/\/plan\/access/, 'Send me a sign-in link'], [/\/plan\/results/, 'Open my report'], [/\/plan\/venues/, 'See the venue kit'], [/\/plan\/planner/, 'See the planner'], [/\/plan\/handoff/, 'See the handoff pack'], [/\/plan\/cost/, 'Open the free report']]
+const LABELS: [RegExp, string][] = [[/\/plan\/order/, 'Open my files'], [/\/plan\/access#/, 'Sign in and open my files'], [/\/plan\/access/, 'Send me a sign-in link'], [/\/plan\/results/, 'Open my report'], [/\/plan\/venues/, 'See the venue kit'], [/\/plan\/planner/, 'See the planner'], [/\/plan\/handoff/, 'See the handoff pack'], [/\/plan\/cost/, 'Get a free budget']]
 const URL_AT_END = /^([\s\S]*?)\s*(https?:\/\/\S+)$/
 const button = (url: string, label: string) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:16px 0 4px"><tr><td bgcolor="${GOLD}" style="border-radius:3px"><a href="${esc(url)}" style="display:inline-block;padding:15px 28px;font:bold 16px/20px ${SANS};color:${INK};text-decoration:none">${label}</a></td></tr></table>`
 

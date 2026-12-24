@@ -65,6 +65,14 @@ create table if not exists plan_events(
 create table if not exists plan_rate_limits(bucket text primary key, count int not null, resets_at timestamptz not null);
 create table if not exists plan_downloads(
   id bigserial primary key, file_id text not null, order_id text not null, session_hash text not null, created_at timestamptz not null default now());
+create table if not exists plan_town_lists(
+  id text primary key, town text not null, state text not null, category text not null, status text not null default 'queued',
+  attempts int not null default 0, lease_until timestamptz, data jsonb, updated_at timestamptz not null default now());
+create table if not exists plan_budgets(
+  id text primary key, customer_id text not null references plan_customers(id), session_hash text not null, town text not null, state text not null,
+  guests int not null, categories jsonb not null, status text not null default 'working', created_at timestamptz not null default now(), sent_at timestamptz);
+create table if not exists plan_ai_spend(
+  id bigserial primary key, what text not null, usd numeric not null, created_at timestamptz not null default now());
 `
 export async function migrate(q: Q) {
   for (const s of SCHEMA.split(';').map((x) => x.trim()).filter(Boolean)) await q.query(s)

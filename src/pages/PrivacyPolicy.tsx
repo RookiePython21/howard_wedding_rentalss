@@ -63,7 +63,8 @@ export default function PrivacyPolicy() {
               {/* Digital planning shop. Shown with the shop. Owner reviews this wording before launch. */}
               {import.meta.env.VITE_PLAN_SHOP === 'on' && (
                 <ul className="list-disc list-inside space-y-2 ml-2 mt-3">
-                  <li><strong>Planning tools</strong> — your budget report is made and saved on your own device. We receive it only if you ask us to email it to you. We then use it to make the PDF, and erase it once the email is sent, or after 7 days if it cannot be sent</li>
+                  <li><strong>Planning tools</strong> — your planning dashboard is made and saved on your own device. We receive it only if you ask us to email it to you. We then use it to make the PDF, and erase it once the email is sent, or after 7 days if it cannot be sent</li>
+                  <li><strong>Free town budget</strong> — we keep your email, town, guest count and what you picked so we can build and send your budget. The request is erased after 30 days. An AI service searches the web with the town and the kind of vendor, never your email or guest count</li>
                   <li><strong>Digital orders</strong> — Stripe takes the payment on its own page. We keep your email, what you bought, the amounts, refunds, and when you downloaded your files. We never receive your full card number</li>
                   <li><strong>Planning tool visits</strong> — a random visit ID, which planning pages and buttons were used, and which ad brought you. We leave out your budget, guest count, and names</li>
                   <li><strong>Workbooks you fill in</strong> — these stay with you. The tools that read them run on your own device and do not upload them</li>
@@ -108,7 +109,7 @@ export default function PrivacyPolicy() {
             <div>
               <h2 className="font-playfair text-xl text-[#2c1f0e] mb-3">6. We do not sell your information</h2>
               <p>
-                We do not sell or rent your personal information. We share it only with the service providers that run the site and our ads (such as Google, Meta, {import.meta.env.VITE_PLAN_SHOP === 'on' ? 'Stripe, our email service, ' : ''}and our hosting provider), and only as needed to do that, or when the law requires it.
+                We do not sell or rent your personal information. We share it only with the service providers that run the site and our ads (such as Google, Meta, {import.meta.env.VITE_PLAN_SHOP === 'on' ? 'Stripe, our email service, our AI search service, ' : ''}and our hosting provider), and only as needed to do that, or when the law requires it.
               </p>
             </div>
 

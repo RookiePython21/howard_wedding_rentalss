@@ -1,52 +1,91 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Closing, DateInput, Dialog, Faq, NumberField, photo, Shell, useSticky } from '../ui'
-import { clearDraft, loadDraft, newDraft, saveDraft, track } from '../client'
-import { CATEGORY_LABEL, type CategoryId, type FeeId, type Inclusion } from '../engine'
-import { FeeCheck, GuestCompare } from '../demos'
-import type { Draft } from '../draft'
+import { Link } from 'react-router-dom'
+import { Closing, Dialog, Faq, NumberField, photo, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
+import { api, ApiError, loadDraft, newDraft, saveDraft, track } from '../client'
+import { cleanTown, dollars, PICKS, STATES, type Pick } from '../budget'
 
-const PICK: CategoryId[] = ['venue', 'catering', 'photography', 'decor', 'music', 'attire']
-export default function Cost() {
-  const [params] = useSearchParams(); const [angle, setAngle] = useState(''); const go = useNavigate(); const started = useRef(false)
-  const [guests, setGuests] = useState<number | null>(null), [noGuests, setNoGuests] = useState(false), [budget, setBudget] = useState<number | null>(null), [noBudget, setNoBudget] = useState(false)
-  const [must, setMust] = useState<CategoryId[]>([]), [out, setOut] = useState(''), [date, setDate] = useState(''), [fees, setFees] = useState<Draft['fees']>({}), [err, setErr] = useState(''), [saved, setSaved] = useState<Draft | null>(null)
-  useEffect(() => { setAngle(params.get('angle') ?? ''); setSaved(loadDraft()) }, [params])
+const CTA = 'Email me my budget'
+/** Real posted prices for one Kentucky town and 100 guests, read on December 23, 2026. Checked in tests/plan/budget.test.ts. */
+export const EXAMPLE: [string, number, number, number][] = [['Catering', 1250, 2580, 3], ['Photographer', 1200, 2760, 5], ['DJ', 600, 2110, 4]]
+
+function Example() {
+  return <><p>One Kentucky town, 100 guests. Vendors posted these prices on their own sites on December 23, 2026.</p>
+    <table className="ledger"><tbody>{EXAMPLE.map(([n, lo, hi, k]) => <tr key={n}><td>{n}<br /><span className="hint">From {k} posted prices</span></td><td>{dollars(lo)} to {dollars(hi)}</td></tr>)}
+      <tr className="sum"><td>Total</td><td>{dollars(EXAMPLE.reduce((s, r) => s + r[1], 0))} to {dollars(EXAMPLE.reduce((s, r) => s + r[2], 0))}</td></tr></tbody></table>
+    <p style={{ marginTop: 18 }}>Your email also lists each vendor with a phone number, website and posted price when we find them.</p></>
+}
+
+function Working({ id, email, town, total }: { id: string; email: string; town: string; total: number }) {
+  const [s, setS] = useState({ status: 'working', done: 0, total }), [slow, setSlow] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.focus(); box.current?.scrollIntoView({ block: 'center' }) }, [])
+  useEffect(() => {
+    if (s.status !== 'working') return
+    const began = Date.now(); let stop = false, timer = 0
+    const ask = async () => {
+      const r = await api<typeof s>(`budget-status?id=${encodeURIComponent(id)}`).catch(() => null)
+      if (stop) return
+      if (r) setS(r)
+      const age = Date.now() - began; if (age > 6 * 60_000) setSlow(true)
+      if (age < 20 * 60_000) timer = window.setTimeout(ask, 8000)
+    }
+    timer = window.setTimeout(ask, 8000)
+    return () => { stop = true; window.clearTimeout(timer) }
+  }, [id, s.status])
+  const sent = s.status === 'sent'
+  return <div id="intake" className="after"><div className="sheet" ref={box} tabIndex={-1} style={{ outline: 0 }}><div role="status">
+    <h2>{sent ? 'Your budget is on its way' : `Checking prices near ${town}`}</h2>
+    <p>{sent ? <>We sent it to <strong>{email}</strong>. If you do not see it in a few minutes, check your spam folder.</> : slow ? <>This one is taking longer than usual. We will email <strong>{email}</strong> as soon as it is done.</> : <>We are reading what local vendors charge. This usually takes a few minutes, and you can close this page. We will email <strong>{email}</strong>.</>}</p>
+    {!sent && <p className="hint">{s.done} of {s.total} done</p>}</div>
+    <p className="last">As real quotes come in, add them to your <Link to="/plan/results">free dashboard</Link>.</p></div>
+    <PurchaseBox tier="venue"><p><strong>Next, compare real venue quotes.</strong> Put up to five on the same terms, required fees included.</p></PurchaseBox></div>
+}
+
+function Intake() {
+  const { me, ready } = usePlan()
+  const [town, setTown] = useState(''), [state, setState] = useState(''), [guests, setGuests] = useState<number | null>(null), [picks, setPicks] = useState<Pick[]>([]), [email, setEmail] = useState(''), [tips, setTips] = useState(false)
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [job, setJob] = useState<{ id: string; total: number } | null>(null), started = useRef(false)
   const begin = () => { if (!started.current) { started.current = true; track('report_start') } }
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (guests === null && !noGuests) { setErr('Enter a guest count, or tick “We are not sure yet.”'); document.getElementById('intake')?.querySelector('input')?.focus(); return }
-    if (budget === null && !noBudget) { setErr('Enter a budget, or tick “We have not set one yet.”'); return }
-    const d = newDraft({ guests: noGuests ? null : guests, budgetCents: noBudget ? null : Math.round((budget ?? 0) * 100) })
-    d.mustHaves = must; d.fees = { ...fees, ...(out === 'in' ? { rain: 'inapplicable' as Inclusion } : {}) }; d.style = out; d.date = date
-    if (d.fees.chairs === 'included') d.categories.rentals.skip = true
-    if (d.fees.rain === 'inapplicable') d.categories.weather.skip = true
-    saveDraft(d); track('report_complete'); go('/plan/results')
+  const stop = (m: string, field: string) => { setErr(m); document.querySelector<HTMLElement>(`#intake ${field}`)?.focus() }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('')
+    if (!cleanTown(town)) return stop('Enter the town for your wedding.', '#town')
+    if (!state) return stop('Choose a state.', '#state')
+    if (!guests) return stop('Enter a guest count. A rough number is fine.', '#guests input')
+    if (!picks.length) return stop('Pick at least one thing you need.', 'fieldset input')
+    if (!/^\S+@\S+\.\S{2,}$/.test(email.trim())) return stop('Enter the email address for your budget.', '#email')
+    setBusy(true)
+    try {
+      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, categories: picks, email, marketing: tips })
+      track('report_complete')
+      if (!loadDraft()) saveDraft(newDraft({ guests }))
+      setJob(r)
+    } catch (x) { setErr((x as ApiError).message) }
+    setBusy(false)
   }
-  const sticky = useSticky('#build', <a className="btn" href="#intake">Build my free report</a>)
-  const feeBlock = <div className="sheet"><h3>What does the venue price cover?</h3><p>Pick “Not sure” and we add the question to your report.</p><FeeCheck value={fees} onChange={(id: FeeId, v) => { begin(); setFees({ ...fees, [id]: v }) }} /></div>
-  const form = <form id="intake" className="sheet" onSubmit={submit} onFocus={begin} noValidate>
-    <div className="field"><NumberField label="How many guests?" value={guests} onChange={(n) => { setGuests(n); if (n !== null) setNoGuests(false); setErr('') }} max={5000} />
-      <div className="chips">{[50, 100, 150].map((n) => <button type="button" key={n} className="chip" aria-pressed={guests === n} onClick={() => { setGuests(n); setNoGuests(false); setErr('') }}>{n}</button>)}</div>
-      <label className="tick"><input type="checkbox" checked={noGuests} onChange={(e) => { setNoGuests(e.target.checked); if (e.target.checked) setGuests(null); setErr('') }} />We are not sure yet</label></div>
-    <div className="field"><NumberField label="The most you want to spend" money value={budget} onChange={(n) => { setBudget(n); if (n !== null) setNoBudget(false); setErr('') }} hint="For the whole wedding." />
-      <label className="tick"><input type="checkbox" checked={noBudget} onChange={(e) => { setNoBudget(e.target.checked); if (e.target.checked) setBudget(null); setErr('') }} />We have not set one yet</label></div>
-    <details><summary>Add your date and what matters most (optional)</summary>
-      <div className="field" style={{ marginTop: 8 }}><label htmlFor="date">Wedding date</label><DateInput id="date" value={date} onSet={setDate} /><span className="hint">For the countdown on your dashboard.</span></div>
-      <fieldset><legend>Pick up to two things to protect</legend>{PICK.map((id) => <label key={id} className="tick"><input type="checkbox" checked={must.includes(id)} disabled={!must.includes(id) && must.length >= 2} onChange={() => setMust(must.includes(id) ? must.filter((m) => m !== id) : [...must, id])} />{CATEGORY_LABEL[id]}</label>)}</fieldset>
-      <div className="field"><label htmlFor="where">Will any of it be outdoors?</label><select id="where" value={out} onChange={(e) => setOut(e.target.value)}><option value="">Not sure</option><option value="out">Yes</option><option value="in">No, all indoors</option></select><span className="hint">This changes the questions we give you, not the prices.</span></div></details>
-    <p className="err" role="alert" style={{ marginTop: err ? 16 : 0 }}>{err}</p>
-    <button id="build" className="btn" style={{ width: '100%', marginTop: 8 }}>Build my free report</button><p className="hint" style={{ margin: '12px 0 0' }}>No email needed. Your answers stay on this device.</p></form>
-  return <Shell title="Free Wedding Budget Report" description="Set your wedding budget, add real prices as they come in, and see what is left. A free two-page report you can edit, download and share. No email needed." sticky={sticky}>
+  if (job) return <Working id={job.id} total={job.total} email={email.trim()} town={town.trim()} />
+  return <form id="intake" className="sheet budget" onSubmit={submit} onFocus={begin} noValidate>
+    <div className="trio">
+      <div className="field"><label htmlFor="town">Wedding town</label><input id="town" autoComplete="address-level2" maxLength={50} value={town} onChange={(e) => { setTown(e.target.value); setErr('') }} /></div>
+      <div className="field"><label htmlFor="state">State</label><select id="state" autoComplete="address-level1" value={state} onChange={(e) => { setState(e.target.value); setErr('') }}><option value="">Pick</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+      <div className="field" id="guests"><NumberField label="Guests" value={guests} onChange={(n) => { setGuests(n); setErr('') }} max={5000} /></div></div>
+    <fieldset><legend>What do you need prices for?</legend><div className="picks">{PICKS.map(([id, label]) => <label key={id} className="tick"><input type="checkbox" checked={picks.includes(id)} onChange={() => { setPicks(picks.includes(id) ? picks.filter((p) => p !== id) : [...picks, id]); setErr('') }} />{label}</label>)}</div></fieldset>
+    <div className="field"><label htmlFor="email">Where should we send it?</label><input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setErr('') }} /></div>
+    <p className="err" role="alert" style={{ margin: err ? '0 0 12px' : 0 }}>{err}</p>
+    {ready && !me.budgetsOpen ? <p className="note">Budgets are not open right now. Please check back soon.</p> : <button id="build" className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Sending…' : CTA}</button>}
+    <label className="tick tips"><input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />Email me wedding planning tips and offers from Howard Wedding Rentals.</label></form>
+}
+
+export default function Cost() {
+  const sticky = useSticky('#build', <a className="btn" href="#intake">Get my free budget</a>)
+  return <Shell title="How Much Will My Wedding Cost? Free Local Budget" description="Enter your town and guest count and pick what you need. We check what local wedding vendors post and email you an approximate budget with the vendor list. Free." sticky={sticky}>
     <section className="hero photo fill" style={photo('reception')}><div className="wrap cols h"><div className="intro">
-      <p className="eye">Free wedding budget report</p><h1>Keep your wedding <em>inside your budget</em></h1><p className="lede">Set the most you want to spend. Add each price as a vendor gives it to you, and see what is left before you sign.</p>
-      {saved && <p className="note">You have a report saved on this device. <Link to="/plan/results">Open it</Link> or <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => { clearDraft(); setSaved(null) }}>clear it</button>.</p>}
-      <div className="row"><a className="btn up" href="#intake">Build my free report</a><Dialog label="See an example" title="An example report">{(close) => <><p>A made-up wedding: 120 guests, a $25,000 budget, and $26,200 in costs. That is $1,200 over.</p><GuestCompare /><div className="grid2" style={{ margin: '20px 0' }}><img className="shot" src="/plan/sheet-report.webp" width={935} height={1210} alt="Page one of the example report: projected cost, budget, guest changes and next steps" /><img className="shot" src="/plan/sheet-report2.webp" width={935} height={1210} alt="Page two of the example report: every line, assumptions and questions for the venue" /></div><div className="row"><button className="btn" onClick={() => { close(); setTimeout(() => document.querySelector<HTMLInputElement>('#intake input')?.focus(), 50) }}>Use my numbers</button><a href="/plan/sample-report.pdf" download>Download the example (PDF)</a></div></>}</Dialog></div>
-    </div>{angle === 'guests' ? <GuestCompare /> : angle === 'fees' ? feeBlock : form}</div></section>
-    {(angle === 'guests' || angle === 'fees') && <section><div className="wrap cols h"><div><h2>Now add your own numbers</h2><p>{angle === 'fees' ? 'Your answers above go into the report, along with every question still worth asking.' : 'Add a price per guest and your report shows 20 guests more and 20 fewer, side by side.'}</p></div>{form}</div></section>}
-    <section><div className="wrap cols e"><div><h2>A report you can both read</h2><p>Page one has your budget, what your prices add up to, and what to get a price for next. Page two has every line and the questions to ask before a deposit.</p><p>Download it, print it, or have it emailed. Change it whenever a real quote comes in.</p><p><a href="/plan/sample-report.pdf" download>Download the example (PDF)</a></p></div><img className="shot" src="/plan/sheet-report.webp" width={935} height={1210} loading="lazy" alt="The first page of an example budget report with made-up numbers" /></div></section>
-    <section className="band"><div className="wrap cols e"><div><h2>How the numbers work</h2><p>Every amount in your report is one you typed in. We do not have local price data we can stand behind, so we leave a line blank until you have a real price.</p><p>Type in a quote and the total, the cost per guest and what is left all update. If a caterer has a minimum, add it, and the math follows.</p></div><div><h2>Your privacy</h2><p>The report is made on your device. We never see your budget or guest count unless you ask us to email the report. Then we use it to make the PDF and erase it after it sends.</p></div></div></section>
-    <Faq items={[['We just got engaged. Is it too early?', 'No. Tick “not sure” and we use a placeholder. The report marks it, and you can change it in one tap.'], ['Will it tell me what vendors charge?', 'No. Prices vary too much for us to guess. It gives you the questions to ask, then adds up the real prices as they arrive.'], ['Do I need an account?', 'No. There is no account and no email needed to download.'], ['Is this only for Howard Wedding Rentals customers?', 'No. Use it for a wedding anywhere.']]} />
-    <Closing bg="bride" title={<>Start with <em>one number</em></>} text="Your budget is enough to begin. Add real prices as they come in."><a className="btn" href="#intake">Build my free report</a></Closing>
+      <p className="eye">Free local wedding budget</p><h1>What will your <em>wedding cost?</em></h1><p className="lede">Tell us where, how many guests and what you need. We check what vendors near you charge and email you an approximate budget.</p>
+      <div className="row"><a className="btn up" href="#intake">Get my free budget</a><Dialog label="See an example" title="A real example">{(close) => <><Example /><div className="row"><button className="btn" onClick={() => { close(); setTimeout(() => document.querySelector<HTMLInputElement>('#town')?.focus(), 50) }}>Get my free budget</button></div></>}</Dialog></div>
+    </div><Intake /></div></section>
+    <section><div className="wrap cols e"><div><h2>Prices from vendors near you</h2><p>We look for up to five vendors for each thing you pick, then read the prices on their own websites. National averages never go into your budget.</p><p>Your email has the budget first, then every vendor we used, with a phone number, website and posted price when we find them.</p></div><div className="sheet"><Example /></div></div></section>
+    <section className="band"><div className="wrap cols e"><div><h2>How the numbers work</h2><p>We average the prices vendors post for each thing you need. The low end is $1,000 under that average and the high end is $1,000 over it. The low end never goes below the cheapest price we found.</p><p>It is an approximate budget, not a quote. If nobody nearby posts a price, we say so and leave it out.</p></div><div><h2>Your privacy</h2><p>We use your answers to build your budget and email it. We erase the request after 30 days. We only send planning tips if you tick the box.</p></div></div></section>
+    <Faq items={[['How long does it take?', 'Usually a few minutes. You can close the page once you have asked, and the budget comes by email.'], ['We are not sure about our guest count.', 'Use your best guess. It mostly changes the catering price. You can ask again with a new number.'], ['Can I book at these prices?', 'Ask each vendor first. Many post a starting price, and tax, tips and travel are often extra.'], ['Do vendors pay to be listed?', 'No.'], ['Is this only for Howard Wedding Rentals customers?', 'No. Use it for a wedding in any US state.']]} />
+    <Closing bg="bride" title={<>Know the number <em>before you call</em></>} text="Your town and a rough guest count are enough to start."><a className="btn" href="#intake">Get my free budget</a></Closing>
   </Shell>
 }

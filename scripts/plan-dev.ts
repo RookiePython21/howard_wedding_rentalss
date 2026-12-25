@@ -3,6 +3,7 @@
 // --budget demo uses made-up vendors. --budget live searches for real and spends money (PLAN_ANTHROPIC_API_KEY,
 // PLAN_BUDGET_DAILY_USD). Either way no email leaves: each one is written to the --mail folder.
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { localFinder, tregLookup } from '../server/plan/localsearch.js'
 import { vendorFinder } from '../server/plan/vendors.js'
 import type { Pick, Vendor } from '../src/plan/budget.js'
 import { createServer } from 'node:http'
@@ -35,7 +36,7 @@ if (budget) {
   }) as typeof fetch
 }
 const demo = JSON.parse(readFileSync('tests/plan/vendors.fixture.json', 'utf8')) as Partial<Record<Pick, Vendor[]>>
-const findVendors = budget === 'live' ? vendorFinder(env.PLAN_ANTHROPIC_API_KEY ?? '') : budget === 'demo' ? async ({ category }: { category: Pick }) => { await new Promise((r) => setTimeout(r, 1500)); return demo[category] ?? [] } : null
+const findVendors = budget === 'live' ? (env.PLAN_TREG_TOKEN ? localFinder(env.PLAN_ANTHROPIC_API_KEY ?? '', tregLookup(env.PLAN_TREG_TOKEN)) : vendorFinder(env.PLAN_ANTHROPIC_API_KEY ?? '')) : budget === 'demo' ? async ({ category }: { category: Pick }) => { await new Promise((r) => setTimeout(r, 1500)); return demo[category] ?? [] } : null
 const deps = { findVendors, background: (w: Promise<unknown>) => void w.catch(console.error), db, config: c, stripe: new Stripe(c.stripeKey, { apiVersion: '2024-06-20' as const, maxNetworkRetries: 2 }), reportPdf: async (d: Parameters<typeof buildReportPdf>[0]) => buildReportPdf(d) }
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.json': 'application/json', '.xml': 'application/xml', '.woff2': 'font/woff2' }
 createServer(async (q, s) => {

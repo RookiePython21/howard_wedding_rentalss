@@ -15,7 +15,7 @@ const WHAT: Record<Pick, string> = {
   djs: 'wedding DJs', florists: 'florists that do weddings', cakes: 'bakeries that make wedding cakes', beauty: 'bridal hair and makeup artists', officiants: 'wedding officiants', rentals: 'wedding and event rental companies that rent tables and chairs',
 }
 /** What the number in the couple's budget should stand for. */
-const FIGURE: Record<Pick, string> = {
+export const FIGURE: Record<Pick, string> = {
   venues: 'renting the venue for a full weekend wedding day. Not a weekday, a ceremony only, a mini wedding or an hourly rate for a short party',
   caterers: 'a wedding meal per guest, food only is fine (per_guest). Not a room fee, a tray, a boxed lunch or a dine-in price',
   photographers: 'the main wedding day photo package. Not an elopement, a micro wedding, an engagement session or a video package',
@@ -75,7 +75,11 @@ export function settle(v: Named, k: Check | undefined, siteText: string): Vendor
 }
 type Named = { name: string; town: string; state: string; website: string }
 
-export type FindVendors = (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void }) => Promise<Vendor[]>
+export interface FindVendors {
+  (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void }): Promise<Vendor[]>
+  /** Dollars to hold per search until its real cost is known. */
+  reserve?: number
+}
 
 export function vendorFinder(apiKey: string): FindVendors {
   const client = new Anthropic({ apiKey, maxRetries: 2 })

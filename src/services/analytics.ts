@@ -102,6 +102,18 @@ export function trackQuoteContact(params: { pews: number; total: number }) {
   trackCustom('quote_contact_submit', { ...params, currency: 'USD', value: params.total }, 'QuoteContactSubmit')
 }
 
+/** Free wedding budget requested on /plan/cost. Once per session, and nothing the couple typed goes with it.
+ *  Its own custom event, so rental ads that optimize on QuoteEstimate never mix with it. */
+export function trackFreeBudget() {
+  if (!firstInSession('hwr_free_budget_sent')) return
+  trackCustom('free_budget_request', {}, 'FreeBudget')
+}
+
+/** Digital planning shop: the buy button was pressed and Stripe is about to open. */
+export function trackPlanCheckout(sku: string, cents: number) {
+  if (PIXEL_ID) fbq('track', 'InitiateCheckout', { currency: 'USD', value: cents / 100, content_ids: [sku], content_type: 'product' })
+}
+
 /** Digital planning shop order, live mode only. The server copy sends the same event ID, so Meta counts it once. */
 export function trackPlanPurchase(p: { eventId: string; valueCents: number; sku: string }) {
   const value = p.valueCents / 100

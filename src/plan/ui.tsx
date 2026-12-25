@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
 import { buyLabel, creditLine, hasPlan, quoteFor, TIERS, TIER_ORDER, usd, type Tier } from './catalog'
+import { trackPlanCheckout } from '../services/analytics'
 import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me } from './client'
 import './plan.css'
 
@@ -57,7 +58,7 @@ export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
     const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution() })
     try {
       const r = await send(false).catch((e) => { if (e instanceof ApiError && e.code === 'key_reused') return send(true); throw e })
-      if (r.url.startsWith('/')) { checkoutKey(tier, q.dueCents, true); go(r.url) } else window.location.assign(r.url)
+      if (r.url.startsWith('/')) { checkoutKey(tier, q.dueCents, true); go(r.url) } else { if (!me.testMode) trackPlanCheckout(tier, q.dueCents); window.location.assign(r.url) }
       return
     } catch (e) { const x = e as ApiError; if (x.code === 'payment_pending') { go(`/plan/order?order=${x.data.order}`); return } if (x.code === 'price_changed' || x.code === 'already_owned') await refresh(); setErr(x.message) }
     setBusy(false)
@@ -71,11 +72,13 @@ export function PurchaseBox({ tier, children }: { tier: Tier; children?: ReactNo
   useEffect(() => { const n = seen.current; if (!n || !('IntersectionObserver' in window)) return; const o = new IntersectionObserver((e) => { if (e[0].isIntersecting) { track('offer_view', tier); o.disconnect() } }); o.observe(n); return () => o.disconnect() }, [tier])
   return (
     <div className="sheet" ref={seen} id={`buy-${tier}`}>
+      {tier === 'budget' && <img className="product" src="/plan/product-planner-wide.webp" width={1200} height={800} loading="lazy" decoding="async" alt="The planner on a laptop and a phone, filled in for a sample couple: $960 left in a $20,000 budget, and two venues side by side." />}
       <h3>{t.name}</h3><p>{t.summary}</p>
       <span className="big">{usd(q.owned ? q.totalCents : q.dueCents)}</span>
       <p>{q.owned ? 'You own this.' : q.prior ? creditLine(q) : `One payment${me.taxEnabled ? ', plus sales tax where it applies' : ''}. No subscription.`}</p>
       {children}
       <BuyButton tier={tier} />
+      {!q.owned && me.refundTerms && <p className="promise">{me.refundTerms}</p>}
       {!q.owned && !q.prior && <p style={{ marginTop: 14 }}>Bought before? <Link to={`/plan/access?next=${pathname}`}>Restore access</Link> and we take off what you paid.</p>}
       <details><summary>What you get, and in what format</summary><ul className="plain">{t.formats.map((f) => <li key={f}>{f}</li>)}</ul></details>
       <details><summary>Before you buy</summary><ul className="plain">

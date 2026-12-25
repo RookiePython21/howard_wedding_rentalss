@@ -18,7 +18,7 @@ The daily cron job retries mail and catches missed webhooks. Dashboard: `/api/pl
 The couple gives town, state, guests, picks and email. `POST /api/plan/budget` answers at once, then the search runs in the background (60 to 90 seconds a category, 300 second limit) and one email goes out. For each category: the mean of the posted prices, less $1,000 to plus $1,000, never below the cheapest posted price. Per-guest prices are multiplied by the guest count. No posted price means no range. Math is in `src/plan/budget.ts`, search in `server/plan/vendors.ts`.
 - Needs `PLAN_ANTHROPIC_API_KEY`, `PLAN_BUDGET_DAILY_USD` (dollar limit for any 24 hours, all visitors) and working email. Without them the page says budgets are not open.
 - New tables: run step 3 again before deploying.
-- A town and category is searched once every 30 days, then reused. A new search costs about $0.45 to $0.95.
+- A town and category is searched once every 30 days, then reused. With `PLAN_TREG_TOKEN` set, a new search costs about 3 to 4 cents (`server/plan/localsearch.ts`: Google Maps and web results through treg, our own page reader, Claude Haiku picks and double-checks). Without it, Claude searches by itself (`vendors.ts`) for about $0.45 to $1. Try one town: `scripts/plan-search-test.ts`.
 - Over the limit, requests wait. The daily cron job finishes them. Requests are erased after 30 days.
 - Try it: `scripts/plan-dev.ts --budget demo` (made-up vendors, free) or `--budget live` (real search, costs money). Emails are written to a folder, not sent.
 - Turn off: remove `PLAN_BUDGET_DAILY_USD` and redeploy.

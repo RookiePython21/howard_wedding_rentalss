@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BuyButton, Closing, DateInput, Dialog, Faq, NumberField, photo, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
+import { trackFreeBudget } from '../../services/analytics'
 import { api, ApiError, loadDraft, newDraft, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, verdict, type Pick, type Summary } from '../budget'
 import { Numbers, pitch } from '../offer'
@@ -60,7 +61,7 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
     setBusy(true)
     try {
       const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, marketing: tips })
-      track('report_complete')
+      track('report_complete'); trackFreeBudget()
       if (!loadDraft()) saveDraft({ ...newDraft({ guests, budgetCents: money ? Math.round(money) * 100 : null }), date })
       setJob(r)
     } catch (x) { setErr((x as ApiError).message) }
@@ -86,7 +87,7 @@ export default function Cost() {
   const sticky = done ? <div className="sticky"><a className="btn" href="#buy-budget">Unlock My Personal Wedding Plan</a></div> : form, p = pitch(done)
   return <Shell title="How Much Will My Wedding Cost? Free Local Budget" description="Enter your town and guest count and pick what you need. We check what local wedding vendors post and email you an approximate budget with the vendor list. Free." sticky={sticky}>
     <section className="hero photo fill" style={photo('reception')}><div className={`wrap cols h${done ? ' ready' : ''}`}>{done ? <div className="intro"><p className="eye">Personalized Wedding Budget & Vendor Planner</p><h1>{p.title[0]} <em>{p.title[1]}</em></h1><p className="lede">{p.text}</p><div id="next" className="row"><BuyButton tier="budget" /></div><p className="hint" style={{ marginTop: 14 }}>One payment. No subscription.</p></div> : <div className="intro">
-      <p className="eye">Free local wedding budget</p><h1>What will your <em>wedding cost?</em></h1><p className="lede">Tell us where, how many guests and what you need. We check what vendors near you charge and email you an approximate budget.</p>
+      <p className="eye">Free vendor list and wedding budget</p><h1>What will your <em>wedding cost?</em></h1><p className="lede">Tell us your town and what you need. We email you a free list of vendors near you with the prices they post, and an estimate of your total.</p>
       <div className="row"><a className="btn up" href="#intake">Get my free budget</a><Dialog label="See an example" title="A real example">{(close) => <><Example /><div className="row"><button className="btn" onClick={() => { close(); setTimeout(() => document.querySelector<HTMLInputElement>('#town')?.focus(), 50) }}>Get my free budget</button></div></>}</Dialog></div>
     </div>}<Intake onDone={setDone} /></div></section>
     <section><div className="wrap cols e"><div><h2>Prices from vendors near you</h2><p>We look for up to five vendors for each thing you pick, then read the prices on their own websites. National averages never go into your budget.</p><p>Your email has the budget first, then every vendor we used, with a phone number, website and posted price when we find them.</p></div><div className="sheet"><Example /></div></div></section>

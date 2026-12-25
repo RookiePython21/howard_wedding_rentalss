@@ -11,6 +11,7 @@ export interface BudgetDeps { db: Db; config: Config; findVendors: FindVendors |
 export const FRESH_DAYS = 30
 const LEASE = 330 // seconds. A search is stopped at 270, so an older one has died
 const RESERVE = 0.9 // dollars held for each search until its real cost is known. Highest seen on this model: $0.95 with the wider search
+const held = (d: BudgetDeps) => d.findVendors?.reserve ?? RESERVE
 const MAX_TRIES = 2
 const key = (town: string, state: string, cat: string) => `${town.toLowerCase()}|${state}|${cat}`
 
@@ -26,9 +27,9 @@ async function claim(d: BudgetDeps, town: string, state: string, cat: Pick): Pro
     const tries = r.recent && r.status !== 'ready' ? r.attempts : 0
     if (tries >= MAX_TRIES) { if (r.status !== 'failed') await q.query(`update plan_town_lists set status='failed' where id=$1`, [id]); return 'failed' }
     const spent = Number((await q.query(`select coalesce(sum(usd),0) s from plan_ai_spend where created_at > now()-interval '24 hours'`)).rows[0].s)
-    if (spent + RESERVE > d.config.budgetDailyUsd) return 'capped'
+    if (spent + held(d) > d.config.budgetDailyUsd) return 'capped'
     await q.query(`update plan_town_lists set status='working', attempts=$2, lease_until=now()+make_interval(secs=>$3), updated_at=now() where id=$1`, [id, tries + 1, LEASE])
-    return { spendId: (await q.query(`insert into plan_ai_spend(what,usd) values($1,$2) returning id`, [id, RESERVE])).rows[0].id as number }
+    return { spendId: (await q.query(`insert into plan_ai_spend(what,usd) values($1,$2) returning id`, [id, held(d)])).rows[0].id as number }
   })
 }
 
@@ -45,7 +46,7 @@ async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signa
     } catch (e) {
       console.error('plan budget: search failed', cat, String((e as Error).message).slice(0, 200))
       // A stopped search may have cost more than was reported, so the held amount stays if it is higher.
-      await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, signal.aborted ? Math.max(usd, RESERVE) : usd])
+      await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, signal.aborted ? Math.max(usd, held(d)) : usd])
       await d.db.query(`update plan_town_lists set status=case when attempts>=$2 then 'failed' else 'queued' end, lease_until=null, updated_at=now() where id=$1`, [id, MAX_TRIES])
       if (signal.aborted || Date.now() - t0 > 90_000) return // the page or the daily job picks it up again
     }

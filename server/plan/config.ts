@@ -24,6 +24,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',
     // Town budgets. Off until a key is set. The dollar cap covers any 24 hours, all visitors together.
     aiKey: env.PLAN_ANTHROPIC_API_KEY ?? '',
+    // With a treg token the low-cost search runs. Without one, Claude does its own searching, at about 30 times the price.
+    tregToken: env.PLAN_TREG_TOKEN ?? '',
     budgetDailyUsd: Number(env.PLAN_BUDGET_DAILY_USD ?? 0) || 0,
     retentionDays: 7,
   }

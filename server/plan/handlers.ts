@@ -152,7 +152,7 @@ async function checkout(x: Ctx) {
       payment_intent_data: { metadata: { app: 'hwr_plan', plan_order_id: id }, description: quote.prior ? `${TIERS[target].name} (upgrade from ${TIERS[quote.prior].name})` : TIERS[target].name },
       automatic_tax: { enabled: x.config.taxEnabled },
       submit_type: 'pay', expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}` } },
+      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}${x.config.refundTerms ? ` ${x.config.refundTerms}` : ''}` } },
       success_url: `${origin(x)}/plan/order?order=${id}`, cancel_url: `${origin(x)}${returnPath}?checkout=canceled`,
     }
     await q.query(

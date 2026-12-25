@@ -64,8 +64,9 @@ export default function PrivacyPolicy() {
               {import.meta.env.VITE_PLAN_SHOP === 'on' && (
                 <ul className="list-disc list-inside space-y-2 ml-2 mt-3">
                   <li><strong>Planning tools</strong> — your planning dashboard is made and saved on your own device. We receive it only if you ask us to email it to you. We then use it to make the PDF, and erase it once the email is sent, or after 7 days if it cannot be sent</li>
-                  <li><strong>Free town budget</strong> — we keep your email, town, guest count and what you picked so we can build and send your budget. The request is erased after 30 days. An AI service searches the web with the town and the kind of vendor, never your email or guest count</li>
+                  <li><strong>Free town budget</strong> — we keep your email, town, guest count, what you picked, and your budget and date if you give them, so we can build and send your budget. The request is erased after 30 days, unless you buy the online planner and have not opened it yet. An AI service searches the web with the town and the kind of vendor, never your email or guest count</li>
                   <li><strong>Digital orders</strong> — Stripe takes the payment on its own page. We keep your email, what you bought, the amounts, refunds, and when you downloaded your files. We never receive your full card number</li>
+                  <li><strong>Online wedding planner</strong> — if you buy it, we store the plan you build (vendors, prices, payments, dates and notes) so it opens on your devices. We do not use it for ads. You can erase it any time from the planner. Payment reminders go out only if you switch them on</li>
                   <li><strong>Planning tool visits</strong> — a random visit ID, which planning pages and buttons were used, and which ad brought you. We leave out your budget, guest count, and names</li>
                   <li><strong>Workbooks you fill in</strong> — these stay with you. The tools that read them run on your own device and do not upload them</li>
                 </ul>

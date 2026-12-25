@@ -1,7 +1,7 @@
 // The town budget email: the range first, then the vendors and posted prices behind it.
-import { budgetRow, budgetTotal, dollars, PICK_LABEL, span, vendorCost, type Pick, type Vendor } from '../../src/plan/budget.js'
+import { budgetRow, budgetTotal, dollars, PICK_LABEL, span, summarize, vendorCost, verdict, type BudgetResult, type Pick, type Vendor } from '../../src/plan/budget.js'
 
-export interface BudgetMail { town: string; state: string; guests: number; checkedOn: string; rows: { category: Pick; vendors: Vendor[] | null }[] }
+export type BudgetMail = BudgetResult & { /** Opens the couple's own numbers from any device. */ token?: string }
 const INK = '#2c1f0e', WINE = '#7d5a1f', GOLD = '#c9a96e', SOFT = '#6b5744', SERIF = "'Playfair Display',Georgia,'Times New Roman',serif", SANS = 'Raleway,Arial,Helvetica,sans-serif'
 const e = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const a = (u: string, t: string) => `<a href="${e(u)}" style="color:${WINE};font-weight:bold;text-decoration:underline;white-space:nowrap">${t}</a>`
@@ -19,14 +19,18 @@ export function budgetEmail(p: BudgetMail, origin: string, support: string): { s
   const how = 'How we got this: we averaged the prices these vendors post on their own sites, then took off $1,000 for the low end and added $1,000 for the high end. The low end never goes below the cheapest price we found.'
   const caution = `This is an approximate budget, not a quote. Many posted prices are starting prices, and tax, tips and travel are often extra. We checked them on ${date}. Prices change, so confirm before you book.`
   const ask = `"Hi! We are getting married near ${p.town} and like your work. Are you open on [date], and what would it cost for ${p.guests} guests? Please list any required fees, tax and the deposit. Thank you!"`
+  const v = verdict(summarize(p)), own = p.budgetCents ? dollars(p.budgetCents / 100) : ''
+  const versus = v.kind === 'over' ? `Your budget is ${own}. The average here is about ${dollars(v.by)} more than that.` : v.kind === 'unknown' ? '' : `Your budget is ${own}. The average here leaves about ${dollars(v.by)} for everything else.`
+  const next = `${origin}/plan/budget-planner${p.token ? `#b=${p.token}` : ''}`, title = v.kind === 'over' ? ['Bring it back', 'within budget'] : ['Turn this into', 'your plan']
+  const offer = 'The Personalized Wedding Budget & Vendor Planner opens with these vendors already in it. Compare full costs, find the fees people miss, track deposits and see what each guest adds.'
   const subject = any ? `Your ${p.town} wedding budget: ${span(total)}` : `Your ${p.town} wedding vendor list`
   const foot = `We found these vendors with an AI search and checked them against each vendor's own site. No one paid to be on this list, and we have not worked with every vendor here, so read reviews and ask for a contract. See something wrong? Reply and we will fix it.`
 
   const text = [
     any ? `Your approximate wedding budget near ${p.town}, ${p.state}, for ${p.guests} guests: ${span(total)}` : `We found vendors near ${p.town}, ${p.state}, but none of them post prices online. Use the message below to ask.`,
-    ...(partial ? [partial] : []), rows.map((r) => `${r.label}: ${r.range ? `${span(r.range)}. ${basis(r)}` : none(r)}`).join('\n'), ...(any ? [how] : []), caution,
+    ...(versus ? [versus] : []), ...(partial ? [partial] : []), rows.map((r) => `${r.label}: ${r.range ? `${span(r.range)}. ${basis(r)}` : none(r)}`).join('\n'), ...(any ? [how] : []), caution,
     ...rows.filter((r) => r.vendors?.length).map((r) => `${r.label.toUpperCase()}\n\n${r.vendors!.map((v) => [`${v.name}, ${v.town}, ${v.state}`, v.price ?? 'No price on their site', each(v), v.covers, v.phone && tel(v.phone), v.website].filter(Boolean).join('\n')).join('\n\n')}`),
-    `Need a price? Copy this:\n${ask}`, foot, `Questions? Reply or write to ${support}.\nHoward Wedding Rentals`,
+    `Need a price? Copy this:\n${ask}`, `${title.join(' ')}\n${offer}\n${next}`, foot, `Questions? Reply or write to ${support}.\nHoward Wedding Rentals`,
   ].join('\n\n')
 
   const card = (v: Vendor) => `<tr><td style="padding:0 0 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eadfca;border-top:3px solid ${GOLD}">
@@ -42,11 +46,11 @@ export function budgetEmail(p: BudgetMail, origin: string, support: string): { s
 <tr><td align="center" style="padding:20px"><a href="${origin}/"><img src="${origin}/plan/logo.png" width="180" alt="Howard Wedding Rentals" style="display:block;border:0;width:180px;height:auto"></a></td></tr>
 <tr><td><img src="${origin}/plan/photo/email-banner.jpg" width="600" alt="" style="display:block;width:100%;height:auto;border:0"></td></tr>
 <tr><td bgcolor="${INK}" align="center" style="padding:30px 24px;border-top:3px solid ${GOLD};font:16px/24px ${SANS};color:#ffffff"><h1 style="margin:0 0 8px;font:normal 24px/31px ${SERIF};color:#ffffff">Your approximate wedding budget</h1>${any ? `<div style="font:normal 36px/44px ${SERIF};color:#e6cb95">${span(total)}</div>` : ''}<div style="padding-top:8px">${e(p.town)}, ${e(p.state)} &nbsp;|&nbsp; ${p.guests} guests</div></td></tr>
-<tr><td style="padding:14px 28px 30px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(line).join('')}${partial ? para(partial) : ''}${any ? para(how) : ''}${para(caution)}</table>
+<tr><td style="padding:14px 28px 30px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${versus ? para(versus) : ''}${rows.map(line).join('')}${partial ? para(partial) : ''}${any ? para(how) : ''}${para(caution)}</table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 ${rows.filter((r) => r.vendors?.length).map((r) => head(r.label, r.range ? `Budget ${span(r.range)}. ${basis(r)}.` : `${none(r)}.`, PIC[r.category]) + r.vendors!.map(card).join('')).join('')}
 <tr><td style="padding:22px 0 0"><div style="background:#faf7ef;border-left:3px solid ${GOLD};padding:20px;font:15px/23px ${SANS};color:${INK}"><strong style="font:bold 19px/25px ${SERIF}">Need a price? Copy this</strong><br>${e(ask)}</div></td></tr></table></td></tr>
-<tr><td bgcolor="${INK}" style="padding:30px 28px;border-top:3px solid ${GOLD}"><div style="font:normal 26px/32px ${SERIF};color:#ffffff">Calling venues <em style="color:#e6cb95">this week?</em></div><div style="font:16px/25px ${SANS};color:#e9e2d6;padding:10px 0 18px">The Venue &amp; Budget Kit puts up to five quotes on the same terms, fees included. $9, one time.</div><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${GOLD}" style="border-radius:3px"><a href="${origin}/plan/venues" style="display:inline-block;padding:15px 28px;font:bold 16px/20px ${SANS};color:${INK};text-decoration:none">See the $9 kit</a></td></tr></table></td></tr>
+<tr><td bgcolor="${INK}" style="padding:30px 28px;border-top:3px solid ${GOLD}"><div style="font:normal 26px/32px ${SERIF};color:#ffffff">${title[0]} <em style="color:#e6cb95">${title[1]}</em></div><div style="font:16px/25px ${SANS};color:#e9e2d6;padding:10px 0 18px">${e(offer)} $27, one time.</div><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${GOLD}" style="border-radius:3px"><a href="${e(next)}" style="display:inline-block;padding:15px 28px;font:bold 16px/20px ${SANS};color:${INK};text-decoration:none">See my wedding plan</a></td></tr></table></td></tr>
 <tr><td style="padding:24px 28px 30px;font:13px/20px ${SANS};color:${SOFT}">${e(foot)}<br><br>Questions? Reply or write to ${e(support)}.<br>Howard Wedding Rentals</td></tr>
 </table></td></tr></table></body></html>`
   return { subject, text, html }

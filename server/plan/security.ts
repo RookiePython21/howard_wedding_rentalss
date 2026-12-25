@@ -25,7 +25,7 @@ export const setCookie = (value: string, secure: boolean) => `${COOKIE}=${value}
 
 /** Only same-site /plan pages may be used as return targets. */
 export const safePath = (v: unknown, fallback: string) =>
-  typeof v === 'string' && /^\/plan\/(cost|results|venues|planner|handoff|order|access)$/.test(v) ? v : fallback
+  typeof v === 'string' && /^\/plan\/(cost|results|venues|budget-planner|my-plan|planner|handoff|order|access)$/.test(v) ? v : fallback
 export const cleanEmail = (v: unknown) => {
   const e = typeof v === 'string' ? v.trim().toLowerCase() : ''
   return e.length <= 200 && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(e) ? e : null

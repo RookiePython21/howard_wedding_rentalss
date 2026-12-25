@@ -6,7 +6,7 @@ Off by default. With `VITE_PLAN_SHOP` unset, the nav link, the /shop card, the s
 1. Create a Postgres database. Put its URL in `PLAN_DATABASE_URL`.
 2. Fill in the names from `.env.plan.example`. `PLAN_SIGNING_SECRET` needs 32 or more random characters, `PLAN_ADMIN_TOKEN` 24 or more.
 3. `node --env-file=<env> --import tsx scripts/plan-migrate.ts` makes the tables. It never drops anything.
-4. `node --env-file=<env> --import tsx scripts/plan-stripe-setup.ts` makes three Stripe products. A live key needs `--live`.
+4. `node --env-file=<env> --import tsx scripts/plan-stripe-setup.ts` makes the four Stripe products. Run it again after adding a tier. A live key needs `--live`.
 5. Load the paid files with the upload script in the private product folder. Paid files never go in this repo.
 6. Stripe webhook: `<origin>/api/plan/webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. Put its secret in `PLAN_STRIPE_WEBHOOK_SECRET`.
 7. Set `PLAN_ORIGIN`, then `PLAN_CHECKOUT_ENABLED=yes`. A live key also needs `PLAN_LIVE_APPROVED=yes`.
@@ -22,6 +22,14 @@ The couple gives town, state, guests, picks and email. `POST /api/plan/budget` a
 - Over the limit, requests wait. The daily cron job finishes them. Requests are erased after 30 days.
 - Try it: `scripts/plan-dev.ts --budget demo` (made-up vendors, free) or `--budget live` (real search, costs money). Emails are written to a folder, not sent.
 - Turn off: remove `PLAN_BUDGET_DAILY_USD` and redeploy.
+
+## $27 budget planner (/plan/budget-planner, /plan/my-plan)
+Step 2 of the funnel. The free budget page and its email both lead to it. `/plan/my-plan` is the buyer's saved plan: budget, vendor comparison, fees, ways to save, guest count, payments, timeline, messages, print. The $49 and $69 tiers include it, and it includes the $9 kit.
+- The free budget (town, guests, budget, date, vendors) moves in after payment. Math is in `src/plan/workspace.ts`, screens in `src/plan/planner.tsx`, storage in `server/plan/workspaces.ts`.
+- Unknown fees are listed to ask about and never guessed. A posted price stays marked as posted until the couple changes it to a quote.
+- Routes: `GET my-budget`, `GET/POST plan`, `POST claim`. A save from an out-of-date device gets a 409 and the newer copy.
+- Payment reminders are off until the couple ticks the box. The daily cron job sends them.
+- Before deploying: run steps 3 and 4 again (new table `plan_workspaces`, new columns, new Stripe product).
 
 ## Switches
 | Name | Effect |
@@ -46,4 +54,5 @@ Credit rule: the last paid click within seven days before the first order. Upgra
 ## Tests
 - `node --import tsx --test tests/plan/*.test.ts` (Stripe faked, real Postgres engine in memory)
 - `node --env-file=<env> --import tsx scripts/plan-dev.ts --files <private dist>` starts a local shop, then run the scripts in `tests/plan/browser/`. `purchase.mjs` needs `stripe listen` and refuses anything but a test key.
+- `purchase.mjs` lane E buys the $27 planner and needs `--budget demo`. With `COOKIE_FILE=<path>` it saves a session for `planner.mjs`, which checks every planner tab. Run purchase lanes one or two at a time; more can time out on Stripe's page.
 - `node --import tsx tests/plan/browser/dashboard-shots.mjs <base> <folder>` pictures the dashboard at four sizes and lists clipped text. Add `social` for 4:5, 9:16 and wide pictures of the example wedding.

@@ -1,10 +1,10 @@
 // One catalog for the digital planning shop. The server charges from it and every page renders from
 // it, so a price can only ever be changed here. Isomorphic: no DOM, no Node imports.
-export type Tier = 'venue' | 'planner' | 'complete'
+export type Tier = 'venue' | 'budget' | 'planner' | 'complete'
 export type OwnedTier = Tier | null
 
 export const CURRENCY = 'usd'
-export const CATALOG_VERSION = '2026-12-22'
+export const CATALOG_VERSION = '2026-12-24'
 
 export const TIERS: Record<Tier, {
   rank: number; name: string; short: string; totalCents: number; route: string; summary: string; formats: string[]
@@ -14,20 +14,25 @@ export const TIERS: Record<Tier, {
     summary: 'Compare up to five real venue quotes on the same terms.',
     formats: ['Venue-Kit.xlsx (Excel workbook)', 'Venue-Kit-Example.xlsx (filled example)', 'Tour.pdf (two printable pages)', 'Emails.txt (five messages to copy)', 'Companion-Kit.html (moves your free report into the kit)'],
   },
+  budget: {
+    rank: 2, name: 'Personalized Wedding Budget & Vendor Planner', short: 'my plan', totalCents: 2700, route: '/plan/budget-planner',
+    summary: 'Your free budget, turned into a plan you can work from.',
+    formats: ['Your own planner page, on any phone or computer', 'A summary you can print or save as a PDF', 'A calendar file with your due dates', 'Everything in the Venue & Budget Kit (Excel workbook, tour sheet and emails)'],
+  },
   planner: {
-    rank: 2, name: 'Wedding Command Center', short: 'planner', totalCents: 4900, route: '/plan/planner',
+    rank: 3, name: 'Wedding Command Center', short: 'planner', totalCents: 4900, route: '/plan/planner',
     summary: 'Budget, payments, checklist, vendors, guests and the day itself in one workbook.',
-    formats: ['Planner.xlsx (blank Excel workbook)', 'Planner-Example.xlsx (filled example)', 'Quickstart.pdf', 'Seating.csv (example import file)', 'Four short captioned walkthroughs (MP4) with transcripts', 'Companion-Planner.html (carries your kit forward, exports seating)', 'Everything in the Venue & Budget Kit'],
+    formats: ['Planner.xlsx (blank Excel workbook)', 'Planner-Example.xlsx (filled example)', 'Quickstart.pdf', 'Seating.csv (example import file)', 'Four short captioned walkthroughs (MP4) with transcripts', 'Companion-Planner.html (carries your kit forward, exports seating)', 'The online budget and vendor planner', 'Everything in the Venue & Budget Kit'],
   },
   complete: {
-    rank: 3, name: 'Wedding Day Handoff Bundle', short: 'handoff pack', totalCents: 6900, route: '/plan/handoff',
+    rank: 4, name: 'Wedding Day Handoff Bundle', short: 'handoff pack', totalCents: 6900, route: '/plan/handoff',
     summary: 'The full planner plus a short, private brief for every helper.',
     formats: ['Planner-Complete.xlsx (planner with the handoff tabs)', 'Planner-Complete-Example.xlsx (filled example)', 'Handoff-Packets.html (makes a PDF for each helper, on your device)', 'Handoff-Forms.pdf (fillable and printable)', 'Everything in the Wedding Command Center'],
   },
 }
 
-export const TIER_ORDER: Tier[] = ['venue', 'planner', 'complete']
-export const isTier = (v: unknown): v is Tier => v === 'venue' || v === 'planner' || v === 'complete'
+export const TIER_ORDER: Tier[] = ['venue', 'budget', 'planner', 'complete']
+export const isTier = (v: unknown): v is Tier => v === 'venue' || v === 'budget' || v === 'planner' || v === 'complete'
 
 export const highestTier = (tiers: Tier[]): OwnedTier =>
   tiers.reduce<OwnedTier>((best, t) => (!best || TIERS[t].rank > TIERS[best].rank ? t : best), null)
@@ -55,8 +60,12 @@ export function creditLine(q: Quote): string {
   return `You paid ${usd(q.paidCents)} · ${usd(q.dueCents)} remaining · ${usd(q.totalCents)} total`
 }
 
+/** The online planner comes with every product from "budget" up. */
+export const hasPlan = (t: OwnedTier) => !!t && TIERS[t].rank >= TIERS.budget.rank
+
 export function buyLabel(q: Quote): string {
-  if (q.owned) return 'Open my files'
+  if (q.owned) return q.target === 'budget' ? 'Open my plan' : 'Open my files'
+  if (q.target === 'budget') return `Unlock My Personal Wedding Plan · ${usd(q.dueCents)}`
   if (q.prior) return q.target === 'complete' ? `Add the handoff pack · ${usd(q.dueCents)}` : `Upgrade for ${usd(q.dueCents)}`
   return `Get the ${TIERS[q.target].short === 'handoff pack' ? 'bundle' : TIERS[q.target].short} · ${usd(q.dueCents)}`
 }

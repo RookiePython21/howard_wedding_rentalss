@@ -2,9 +2,10 @@ import type { Config } from './config.js'
 import type { Db, Q, Row } from './db.js'
 import { mailHtml } from './mailhtml.js'
 import { budgetEmail, type BudgetMail } from './budgetmail.js'
-import { TIERS, usd, type Tier } from '../../src/plan/catalog.js'
+import { longDate } from '../../src/plan/workspace.js'
+import { hasPlan, TIERS, usd, type Tier } from '../../src/plan/catalog.js'
 
-export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
+export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'reminder' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
 const COMMERCIAL: Template[] = ['free_1', 'free_2', 'free_3', 'kit_1', 'planner_1', 'abandoned']
 interface Mail { subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
 
@@ -23,10 +24,11 @@ export function render(template: Template, p: Row, c: Config): Mail {
   switch (template) {
     case 'receipt': {
       const t = TIERS[p.tier as Tier]
-      return { subject: `Your ${t.name} is ready`, text: `Thank you. Your files are ready.\n\nOpen them in the browser you bought with:\n${link(`/plan/order?order=${p.orderId}`)}\n\nOn another device, enter this email address here and we will send you a sign-in link:\n${link('/plan/access')}\n\nReceipt\n${t.name}: ${usd(p.subtotalCents)}${p.taxCents ? `\nTax: ${usd(p.taxCents)}` : ''}\nPaid: ${usd(p.paidCents)}\nOrder: ${p.orderId}\n\nOne payment. No subscription.${help}` }
+      return { subject: `Your ${t.name} is ready`, text: `Thank you. ${p.tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'}.\n\nOpen ${p.tier === 'budget' ? 'it' : 'them'} in the browser you bought with:\n${link(p.tier === 'budget' ? '/plan/my-plan' : `/plan/order?order=${p.orderId}`)}${p.tier === 'budget' ? `\n\nThe Venue & Budget Kit files are here:\n${link(`/plan/order?order=${p.orderId}`)}` : hasPlan(p.tier) ? `\n\nYour online budget and vendor planner is included:\n${link('/plan/my-plan')}` : ''}\n\nOn another device, enter this email address here and we will send you a sign-in link:\n${link('/plan/access')}\n\nReceipt\n${t.name}: ${usd(p.subtotalCents)}${p.taxCents ? `\nTax: ${usd(p.taxCents)}` : ''}\nPaid: ${usd(p.paidCents)}\nOrder: ${p.orderId}\n\nOne payment. No subscription.${help}` }
     }
     case 'restore': return { subject: 'Your sign-in link', text: `Use this link to open your files. It works once and expires in 30 minutes.\n\n${link(`/plan/access#token=${p.token}`)}\n\nIf you did not ask for this, you can ignore it.${help}` }
     case 'report': return { subject: 'Your wedding budget report', text: `Your two-page report is attached. Every amount in it is one you entered.\n\nEdit it any time:\n${link('/plan/results')}\n\nWe only used this address to send the report.${help}`, attachments: [{ filename: 'Wedding-Budget-Report.pdf', content: p.pdf }] }
+    case 'reminder': return { subject: `Payment due ${longDate(p.due)}: ${p.vendor}`, text: `A payment in your wedding plan is coming up.\n\n${p.vendor}, ${p.label}\n${usd(p.cents)} due ${longDate(p.due)}\n\nThis is the amount and date in your plan. Check it against your contract before you pay.\n\nOpen your plan and mark it paid:\n${link('/plan/my-plan#payments')}\n\nYou switched on payment reminders. Turn them off on the Payments tab.${help}` }
     case 'budget': return budgetEmail(p as BudgetMail, c.origin, c.supportEmail)
     case 'free_1': return { subject: 'Does the venue price include the chairs?', text: `Before you compare two venues, ask what is inside each price: setup, teardown, chairs, and any food or bar minimum.\n\nHere is a message you can copy:\n"Could you quote ${p.guests ?? 120} guests with chairs, setup and cleanup included? Please separate required fees from refundable deposits."\n\nCompare two sample venues: ${link('/plan/venues')}${foot}` }
     case 'free_2': return { subject: 'How a $4,000 venue became $5,400', text: `In our example, Venue A costs $4,000. Chairs, setup and cleaning add $1,400, so it comes to $5,400.\n\nVenue B costs $5,100 with all three included. On the same terms, it is $300 less.\n\nThe Venue & Budget Kit does this for up to five real quotes. $9, one time: ${link('/plan/venues')}${foot}` }

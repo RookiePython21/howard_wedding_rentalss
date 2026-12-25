@@ -15,8 +15,8 @@ const launch = () => puppeteer.launch({ executablePath: process.env.PUPPETEER_EX
 let bad = 0
 let n = 0
 const ok = (v, m) => { n++; console.log(v ? 'ok  ' : 'FAIL', m); if (!v) bad++ }
-const ROUTE = { venue: 'venues', planner: 'planner', complete: 'handoff' }
-const INCLUDES = { venue: ['venue'], planner: ['venue', 'planner'], complete: ['venue', 'planner', 'complete'] }
+const ROUTE = { venue: 'venues', budget: 'budget-planner', planner: 'planner', complete: 'handoff' }
+const INCLUDES = { venue: ['venue'], budget: ['venue'], planner: ['venue', 'planner'], complete: ['venue', 'planner', 'complete'] }
 
 // Stripe draws parts of its form in frames and changes the markup, so look for each field everywhere.
 async function find(t, sels, ms = 25000) {
@@ -90,7 +90,7 @@ async function buy(t, tier, cents, email, name) {
   await t.click('#main-cta .btn')
   const amount = await pay(t, '4242424242424242', email)
   ok(amount === `$${(cents / 100).toFixed(2)}`, `${name}: Stripe shows ${amount}`)
-  await until(async () => t.url().includes('/plan/order') && (await t.$eval('h1', (e) => e.textContent)) === 'Your files are ready', 40000, 'files page')
+  await until(async () => t.url().includes('/plan/order') && (await t.$eval('h1', (e) => e.textContent)) === (tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'), 40000, 'files page')
   return new URL(t.url()).searchParams.get('order')
 }
 
@@ -127,7 +127,7 @@ async function lane(name, fn) {
 const [box, host] = (process.env.TEST_MAIL ?? 'buyer@example.com').split('@')
 const mail = (k) => `${box}+${k}${Date.now()}@${host}`
 
-const only = process.env.LANES ?? 'ABCD'
+const only = process.env.LANES ?? 'ABCDE'
 await Promise.all([
   lane('A', async (t) => {
     const m = mail('a')
@@ -135,7 +135,7 @@ await Promise.all([
     await t.setViewport({ width: 390, height: 844 }); await wait(300)
     await t.screenshot({ path: `${out}/order-390.png`, fullPage: true })
     await t.setViewport({ width: 1100, height: 900 })
-    ok((await t.$eval('main', (e) => e.innerText)).includes('You paid $9 · $40 remaining · $49 total'), 'credit line on the order page')
+    ok((await t.$eval('main', (e) => e.innerText)).includes('You paid $9 · $18 remaining · $27 total'), 'credit line on the order page')
     await buy(t, 'planner', 4000, m, 'kit to planner'); await has(t, 'planner', 'planner')
     await buy(t, 'complete', 2000, m, 'planner to bundle'); await has(t, 'complete', 'bundle')
     await t.goto(`${base}/plan/venues`, { waitUntil: 'load' }); await wait(800)
@@ -160,6 +160,22 @@ await Promise.all([
   lane('D', async (t) => {
     const m = mail('d')
     await buy(t, 'venue', 900, m, '$9 kit again'); await buy(t, 'complete', 6000, m, 'kit to bundle'); await has(t, 'complete', 'bundle by upgrade')
+  }),
+  // Needs a shop that can run free budgets (plan-dev.ts --budget demo).
+  lane('E', async (t) => {
+    const words = (s = 'main') => t.$eval(s, (e) => e.innerText), press = (x) => t.evaluate((v) => [...document.querySelectorAll('main button, main a')].find((e) => e.textContent.trim().startsWith(v)).click(), x), m = mail('e')
+    await t.setExtraHTTPHeaders({ 'x-real-ip': `lane-${Date.now()}` }); await t.goto(`${base}/plan/cost`, { waitUntil: 'load' }); await t.waitForSelector('.plan .test')
+    await t.type('#town', 'Springfield'); await t.select('#state', 'KY'); await t.type('#guests input', '100'); await t.type('.duo input', '4000')
+    await t.evaluate(() => { const i = document.querySelector('#wdate'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '2027-10-09'); i.dispatchEvent(new Event('input', { bubbles: true })) })
+    await t.evaluate(() => [...document.querySelectorAll('fieldset input')].slice(1, 4).forEach((c) => c.click())); await t.type('#email', m); await t.click('#build')
+    await t.waitForFunction(() => document.querySelector('#intake').innerText.includes('estimate'), { timeout: 30000 }); const said = await words('#intake'); ok(/Over budget by about\s+\$[\d,]+/.test(said), 'free estimate says how far over budget they are')
+    await t.setExtraHTTPHeaders({}); await t.screenshot({ path: `${out}/estimate.png`, fullPage: true })
+    await buy(t, 'budget', 2700, m, '$27 planner'); await has(t, 'budget', 'planner includes the kit'); await t.screenshot({ path: `${out}/order-budget.png`, fullPage: true })
+    await t.click('#open-plan'); await t.waitForSelector('.tabs'); const over = said.match(/Over budget by about\s+(\$[\d,]+)/)[1]; ok((await words()).includes(over), `the plan opens with the same ${over}`)
+    await press('Vendors'); await press('Edit details'); await wait(200); const box = await t.evaluateHandle(() => [...document.querySelectorAll('.vedit input')].find((e) => e.labels[0]?.textContent === 'Vendor name')); await box.click({ clickCount: 3 }); await box.type('Renamed Catering')
+    await t.waitForFunction(() => document.querySelector('.saved').textContent === 'Saved', { timeout: 10000 }); await t.reload({ waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'a change survives a reload')
+    if (process.env.COOKIE_FILE) (await import('node:fs')).writeFileSync(process.env.COOKIE_FILE, (await t.cookies()).find((c) => c.name === 'hwr_plan').value)
+    await t.setViewport({ width: 390, height: 844 }); await buy(t, 'planner', 2200, m, 'plan to workbook'); await t.goto(`${base}/plan/my-plan`, { waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'the plan carries over after an upgrade')
   }),
 ])
 console.log(`${n} purchase checks, ${bad} failed`)

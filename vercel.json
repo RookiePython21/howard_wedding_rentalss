@@ -13,7 +13,7 @@
   "crons": [{ "path": "/api/plan/cron", "schedule": "0 14 * * *" }],
   "headers": [
     {
-      "source": "/plan/(results|order|access)",
+      "source": "/plan/(results|my-plan|order|access)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex" },
         { "key": "Cache-Control", "value": "private, no-store" },

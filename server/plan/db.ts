@@ -73,6 +73,13 @@ create table if not exists plan_budgets(
   guests int not null, categories jsonb not null, status text not null default 'working', created_at timestamptz not null default now(), sent_at timestamptz);
 create table if not exists plan_ai_spend(
   id bigserial primary key, what text not null, usd numeric not null, created_at timestamptz not null default now());
+alter table plan_budgets add column if not exists budget_cents bigint;
+alter table plan_budgets add column if not exists wedding_date text;
+alter table plan_budgets add column if not exists result jsonb;
+alter table plan_sessions add column if not exists budget_id text;
+create table if not exists plan_workspaces(
+  order_id text primary key references plan_orders(id), data jsonb not null, rev int not null default 1,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 `
 export async function migrate(q: Q) {
   for (const s of SCHEMA.split(';').map((x) => x.trim()).filter(Boolean)) await q.query(s)

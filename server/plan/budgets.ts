@@ -4,7 +4,8 @@ import type { Config } from './config.js'
 import type { Db, Q } from './db.js'
 import { drainMail, enqueue } from './mail.js'
 import type { FindVendors } from './vendors.js'
-import type { Pick, Vendor } from '../../src/plan/budget.js'
+import { budgetToken } from './workspaces.js'
+import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
 export interface BudgetDeps { db: Db; config: Config; findVendors: FindVendors | null }
 export const FRESH_DAYS = 30
@@ -64,9 +65,10 @@ async function finish(d: BudgetDeps, town: string, state: string) {
       if (!b.categories.every((c: string) => ['ready', 'failed'].includes(at(c)?.status))) return null
       if (b.categories.every((c: string) => at(c)!.status === 'failed')) return null // nothing worked: try again tomorrow instead of sending an empty budget
       const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)!.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
-      await q.query(`update plan_budgets set status='sent', sent_at=now() where id=$1`, [id])
+      const result: BudgetResult = { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) }
+      await q.query(`update plan_budgets set status='sent', sent_at=now(), result=$2 where id=$1`, [id, JSON.stringify(result)])
       const key = `budget:${id}`
-      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) } })
+      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, id) } })
       return key
     })
     if (dedupe) await drainMail(d.db, d.config, 1, dedupe)
@@ -81,18 +83,27 @@ export async function runBudget(d: BudgetDeps, id: string): Promise<void> {
   await Promise.all(b.categories.map(async (c: Pick) => { await fill(d, b.town, b.state, c, signal, t0); await finish(d, b.town, b.state) }))
 }
 
-export async function budgetStatus(d: BudgetDeps, id: string, session: string) {
-  const b = (await d.db.query(`select * from plan_budgets where id=$1 and session_hash=$2`, [id, session])).rows[0]
+/** Pass a null session only after checking access another way. */
+export async function budgetStatus(d: BudgetDeps, id: string, session: string | null) {
+  const b = (await d.db.query(`select * from plan_budgets where id=$1 and ($2::text is null or session_hash=$2)`, [id, session])).rows[0]
   if (!b) return null
   const lists = await listsFor(d.db, b)
   // Idle means nothing is running for this couple, so a fresh run should be started.
   return { status: b.status as string, done: lists.filter((l) => l.status === 'ready').length, total: b.categories.length as number, idle: b.status === 'working' && !lists.some((l) => l.status === 'working' && l.leased) }
 }
 
+/** The numbers behind the offer: this browser's latest free budget, once it is done. */
+export async function latestSummary(d: BudgetDeps, session: string): Promise<{ status: string; id: string; summary: Summary | null } | null> {
+  const b = (await d.db.query(`select b.* from plan_sessions s join plan_budgets b on b.id=s.budget_id where s.id_hash=$1`, [session])).rows[0]
+  return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null } : null
+}
+
 /** Daily: finish anything left over, then forget old requests. */
 export async function budgetUpkeep(d: BudgetDeps): Promise<string[]> {
   await d.db.query(`update plan_budgets set status='failed' where status='working' and created_at < now()-interval '4 days'`)
-  await d.db.query(`delete from plan_budgets where created_at < now()-interval '30 days'`)
+  // A buyer who has not opened their planner yet still needs these answers in it.
+  await d.db.query(`delete from plan_budgets b where created_at < now()-interval '30 days' and not (created_at > now()-interval '1 year' and exists(select 1 from plan_orders o where o.session_hash=b.session_hash and o.paid_at is not null and o.target<>'venue')
+    and not exists(select 1 from plan_workspaces w join plan_orders o on o.id=w.order_id where o.session_hash=b.session_hash))`)
   await d.db.query(`delete from plan_ai_spend where created_at < now()-interval '400 days'`)
   return (await d.db.query(`select id from plan_budgets where status='working' order by created_at limit 5`)).rows.map((r) => r.id)
 }

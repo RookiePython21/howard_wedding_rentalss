@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
-import { buyLabel, creditLine, quoteFor, TIERS, TIER_ORDER, usd, type Tier } from './catalog'
+import { buyLabel, creditLine, hasPlan, quoteFor, TIERS, TIER_ORDER, usd, type Tier } from './catalog'
 import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me } from './client'
 import './plan.css'
 
@@ -26,7 +26,7 @@ export function Shell({ title, description, noindex, sticky, children }: { title
         <header className="top"><div className="wrap">
           <Link to="/" className="mark" aria-label="Howard Wedding Rentals home"><img src="/plan/logo.webp" width={420} height={156} alt="" /></Link>
           <nav aria-label="Planning tools"><ul>
-            <li><NavLink to="/plan/cost">Free budget</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Planner</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
+            <li><NavLink to="/plan/cost">Free budget</NavLink></li><li><NavLink to={hasPlan(me.tier) ? '/plan/my-plan' : '/plan/budget-planner'}>{hasPlan(me.tier) ? 'My plan' : 'Budget planner'}</NavLink></li><li><NavLink to="/plan/venues">Venue kit</NavLink></li><li><NavLink to="/plan/planner">Workbook</NavLink></li><li><NavLink to="/plan/handoff">Handoff pack</NavLink></li><li><NavLink to="/plan/access">My files</NavLink></li>
           </ul></nav>
         </div></header>
         <main>{children}</main>
@@ -48,7 +48,7 @@ export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
   const { pathname } = useLocation()
   const [early, setEarly] = useState(false) // tapped before the price loaded: carry on once it has, unless a credit changed it
   useEffect(() => { if (!early || !ready) return; setEarly(false); if (me.checkoutEnabled && !failed && !q.owned && !q.prior) void buy() }, [early, ready]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (q.owned) return <Link className={`btn${alt ? ' alt' : ''}`} to="/plan/order">Open my files</Link>
+  if (q.owned) return <Link className={`btn${alt ? ' alt' : ''}`} to={tier === 'budget' ? '/plan/my-plan' : '/plan/order'}>{buyLabel(q)}</Link>
   if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
   if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free budget is open now. <Link to="/plan/cost">Get your free budget</Link></p>
   return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
@@ -79,7 +79,7 @@ export function PurchaseBox({ tier, children }: { tier: Tier; children?: ReactNo
       {!q.owned && !q.prior && <p style={{ marginTop: 14 }}>Bought before? <Link to={`/plan/access?next=${pathname}`}>Restore access</Link> and we take off what you paid.</p>}
       <details><summary>What you get, and in what format</summary><ul className="plain">{t.formats.map((f) => <li key={f}>{f}</li>)}</ul></details>
       <details><summary>Before you buy</summary><ul className="plain">
-        <li>Download right after payment. We also email your receipt.</li><li>The workbooks need Microsoft Excel on a computer. PDFs open on any phone.</li><li>For one wedding. Share it with your partner and helpers.</li>
+        {tier === 'budget' ? <><li>Your plan opens right after payment, in your browser. We also email your receipt.</li><li>The planner needs no extra software. The Excel files in the Venue & Budget Kit need Microsoft Excel on a computer.</li><li>It is a planning aid. We do not promise savings, and posted prices are not quotes.</li></> : <><li>Download right after payment. We also email your receipt.</li><li>The workbooks need Microsoft Excel on a computer. PDFs open on any phone.</li></>}<li>For one wedding. Share it with your partner and helpers.</li>
         <li>{me.refundTerms ? `Refunds: ${me.refundTerms}` : 'Refund terms will be shown here before the shop opens.'}</li><li>Questions: <a href={`mailto:${me.supportEmail}`}>{me.supportEmail}</a></li>
       </ul></details>
     </div>

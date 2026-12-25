@@ -2,11 +2,15 @@
 // and a Suspense boundary would not match that HTML.
 import { useEffect, useState } from 'react'
 let token: string | null = null
+let budget: string | null = null
 export function hideSignInToken() {
-  if (window.location.pathname.replace(/\/$/, '') !== '/plan/access') return
-  token = new URLSearchParams(window.location.hash.slice(1)).get('token')
-  if (token) window.history.replaceState(null, '', '/plan/access')
+  const path = window.location.pathname.replace(/\/$/, ''), hash = new URLSearchParams(window.location.hash.slice(1))
+  if (path === '/plan/access') token = hash.get('token')
+  if (path === '/plan/budget-planner') budget = hash.get('b')
+  if (token || budget) window.history.replaceState(null, '', path + window.location.search)
 }
+/** From the link in the budget email. Used once. */
+export const budgetToken = () => { const t = budget; budget = null; return t }
 export const signInToken = () => token
 let Loaded: (() => JSX.Element) | null = null
 export const preloadPlan = async () => { Loaded = (await import('./routes')).default }

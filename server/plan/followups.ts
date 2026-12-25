@@ -25,7 +25,7 @@ export async function queueFollowups(db: Db, c: Config, now = new Date()): Promi
       const hours = (d: string | Date) => (now.getTime() - new Date(d).getTime()) / 3600e3
       if (orders.some((o) => o.status === 'processing')) return 0
       const tier = highestTier(orders.filter((o) => o.ent === 'active').map((o) => o.target))
-      if (tier === 'complete') return 0
+      if (tier === 'complete' || tier === 'budget') return 0 // no message written for budget planner owners yet
       const abandoned = orders.find((o) => ['open', 'expired'].includes(o.status) && hours(o.created_at) >= 3 && hours(o.created_at) < 48)
       const lastPaid = orders.filter((o) => o.paid_at).map((o) => o.paid_at).sort().at(-1)
       const report = (await q.query(`select coalesce(sent_at,created_at) at, guests from (select sent_at, created_at, null::int guests from plan_mail where customer_id=$1 and template='report' order by id limit 1) x`, [p.id])).rows[0]

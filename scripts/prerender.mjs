@@ -81,6 +81,8 @@ const STATIC_ROUTES = [
   // Digital planning shop. noindex until VITE_PLAN_SHOP=on. Results, order and access hold no content here.
   '/plan/cost',
   '/plan/venues',
+  '/plan/budget-planner',
+  '/plan/my-plan',
   '/plan/planner',
   '/plan/handoff',
   '/plan/results',

@@ -36,3 +36,18 @@ export function budgetRow(vendors: Vendor[], guests: number): Row | null {
 export const budgetTotal = (rows: (Row | null)[]) => rows.reduce<{ mean: number; low: number; high: number; counted: number }>((t, r) => (r ? { mean: t.mean + r.mean, low: t.low + r.low, high: t.high + r.high, counted: t.counted + 1 } : t), { mean: 0, low: 0, high: 0, counted: 0 })
 export const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 export const span = (r: { low: number; high: number }) => `${dollars(r.low)} to ${dollars(r.high)}`
+
+/** A finished search, kept with the request so the page, the email and the paid planner all show the same numbers. */
+export interface BudgetResult { town: string; state: string; guests: number; checkedOn: string; budgetCents?: number | null; date?: string; rows: { category: Pick; vendors: Vendor[] | null }[] }
+export interface Summary { town: string; state: string; guests: number; checkedOn: string; budget: number | null; rows: { category: Pick; range: Row | null; found: number }[]; total: ReturnType<typeof budgetTotal> }
+export function summarize(r: BudgetResult): Summary {
+  const rows = r.rows.map((x) => ({ category: x.category, range: budgetRow(x.vendors ?? [], r.guests), found: x.vendors?.length ?? 0 }))
+  return { town: r.town, state: r.state, guests: r.guests, checkedOn: r.checkedOn, budget: r.budgetCents == null ? null : r.budgetCents / 100, rows, total: budgetTotal(rows.map((x) => x.range)) }
+}
+/** Where the estimate sits against the couple's own budget. "Over" is only ever said when the average really is over. */
+export type Verdict = { kind: 'over' | 'close' | 'under'; by: number } | { kind: 'unknown'; by: 0 }
+export function verdict(s: Summary): Verdict {
+  if (s.budget === null || !s.total.counted) return { kind: 'unknown', by: 0 }
+  const gap = s.total.mean - s.budget, left = s.budget - s.total.mean
+  return gap > 0 ? { kind: 'over', by: gap } : { kind: s.total.high > s.budget ? 'close' : 'under', by: left }
+}

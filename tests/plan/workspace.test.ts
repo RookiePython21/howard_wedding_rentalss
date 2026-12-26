@@ -88,3 +88,7 @@ test('anything from outside is rebuilt: hostile and broken plans', () => {
   assert.ok(!('evil' in bad)); assert.deepEqual([bad.town, bad.state, bad.budgetCents], ['', '', null]); assert.equal(bad.cats.length, 10); assert.equal(bad.options.length, 2); assert.notEqual(bad.options[0].id, bad.options[1].id)
   const o = bad.options[0]; assert.deepEqual([o.website, o.priceCents, o.status, o.capacity, o.payments[0].cents, o.payments[0].due], ['', null, 'open', null, 0, '']); assert.equal(bad.tasks.length, 80)
 })
+test('the picture on the $27 page: only flexible things change, and it ends inside the budget', async () => {
+  const { sampleResult } = await import('../../src/plan/result.js'), r = sampleResult()
+  assert.deepEqual(Object.keys(r.saves).sort(), ['djs', 'florists']); assert.ok(r.over > 0 && r.left > 0); assert.equal(r.before - r.after, r.saves.djs + r.saves.florists); assert.equal(Math.round((r.cheap - r.fair) / 100), 593)
+})

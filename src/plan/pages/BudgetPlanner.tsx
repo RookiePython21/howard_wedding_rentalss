@@ -5,7 +5,8 @@ import { BuyButton, Closing, Faq, photo, PurchaseBox, Shell, usePlan, useSticky 
 import { api } from '../client'
 import type { Summary } from '../budget'
 import { buyLabel, usd } from '../catalog'
-import { Numbers, pitch } from '../offer'
+import { pitch } from '../offer'
+import { Result } from '../result'
 import { Compare, Guests, Messages, Save } from '../planner'
 import { samplePlan } from '../samplePlan'
 import { budgetToken } from '../PlanEntry'
@@ -26,7 +27,7 @@ export default function BudgetPlanner() {
   const s = b?.summary ?? null, p = pitch(s)
   return <Shell title="Personalized Wedding Budget & Vendor Planner" description="Turn your free wedding budget into a plan. Compare local vendors, find hidden fees, track deposits and see what your guest list costs. $27, one payment." sticky={sticky}>
     <section className="hero photo" style={photo('reception')}><div className="wrap cols h"><div className="intro"><p className="eye">Personalized Wedding Budget & Vendor Planner</p><h1>{p.title[0]} <em>{p.title[1]}</em></h1><p className="lede">{p.text}</p><div id="main-cta" className="row"><BuyButton tier="budget" /></div><Terms /></div>
-      <div className="sheet"><h2 style={{ fontSize: 26 }}>{s ? 'Your numbers' : 'See where you stand'}</h2>{b?.status === 'working' && <p className="note" role="status">We are still checking prices near you. Your numbers will show up here.</p>}{note && <p className="note">{note}</p>}<Numbers s={s} />{!s && b?.status !== 'working' && <p style={{ margin: '14px 0 0' }}><Link to="/plan/cost">Get your free budget first</Link></p>}</div></div></section>
+      <div><Result s={s} />{b?.status === 'working' && <p className="hint" role="status" style={{ marginTop: 12, color: '#fff' }}>We are still checking prices near you. They go into your plan when they are ready.</p>}{note && <p className="note">{note}</p>}</div></div></section>
     <section id="see-compare"><div className="wrap"><h2>Compare the full cost, not the first price</h2><p>Sample Kitchen quotes $8 less per guest than Sample Table. Once its fees are in, it costs $593 more.</p><div className="card"><Compare w={sample} cat="caterers" /></div><p className="hint" style={{ marginTop: 10 }}>The real planner with a made-up wedding.</p></div></section>
     <section><div className="wrap"><h2>See what each choice does to the total</h2><p>Try it. Press the button, or pick the swaps yourself.</p><div className="stack"><Save w={sample} set={noop} today="2026-12-24" demo /></div></div></section>
     <section id="see-guests"><div className="wrap cols e"><div><h2>Move the guest list, watch the total</h2><p>Dinner grows with every guest. A photographer does not. The planner keeps the two apart, and warns you when a venue is too small.</p></div><Guests w={sample} set={noop} today="2026-12-24" demo /></div></section>

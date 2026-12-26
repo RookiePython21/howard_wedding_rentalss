@@ -11,7 +11,18 @@
       "permanent": true
     }
   ],
-  "crons": [{ "path": "/api/plan/cron", "schedule": "0 14 * * *" }],
+  "crons": [
+    { "path": "/api/plan/cron", "schedule": "0 14 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 15 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 16 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 17 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 18 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 19 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 20 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 21 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 22 * * *" },
+    { "path": "/api/plan/cron", "schedule": "0 23 * * *" }
+  ],
   "headers": [
     {
       "source": "/plan/(results|my-plan|order|access)",

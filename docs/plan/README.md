@@ -12,7 +12,7 @@ Off by default. With `VITE_PLAN_SHOP` unset, the nav link, the /shop card, the s
 7. Set `PLAN_ORIGIN`, then `PLAN_CHECKOUT_ENABLED=yes`. A live key also needs `PLAN_LIVE_APPROVED=yes`.
 8. Email: `PLAN_RESEND_API_KEY` and `PLAN_MAIL_FROM` on a verified domain (SPF and DKIM). Follow-up emails also need `PLAN_POSTAL_ADDRESS` and `PLAN_FOLLOWUPS_ENABLED=yes`.
 
-The scheduled job retries mail and catches missed webhooks. It runs daily on Vercel, every 15 minutes from GitHub Actions, and at most every 10 minutes when someone opens a planning page. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
+The scheduled job retries mail and catches missed webhooks. It runs hourly on Vercel from 14:00 to 23:00 UTC (one daily timer per hour, 8 AM to 5 PM Central in winter), every 15 minutes from GitHub Actions when GitHub starts it, which is often late, and at most every 10 minutes when someone opens a planning page. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
 
 ## Free town budget (/plan/cost)
 The couple gives town, state, guests, picks and email. `POST /api/plan/budget` answers at once, then the search runs in the background (60 to 90 seconds a category, 300 second limit) and one email goes out. For each category: the mean of the posted prices, less $1,000 to plus $1,000, never below the cheapest posted price. Per-guest prices are multiplied by the guest count. No posted price means no range. Math is in `src/plan/budget.ts`, search in `server/plan/vendors.ts`.

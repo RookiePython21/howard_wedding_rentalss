@@ -86,6 +86,7 @@ create table if not exists plan_suppressed(email text primary key, reason text n
 create table if not exists plan_workspaces(
   order_id text primary key references plan_orders(id), data jsonb not null, rev int not null default 1,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+alter table plan_workspaces add column if not exists used_at timestamptz;
 create table if not exists plan_members(
   customer_id text primary key references plan_customers(id), owner_id text not null references plan_customers(id), created_at timestamptz not null default now());
 create table if not exists plan_sites(

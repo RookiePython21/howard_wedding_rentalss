@@ -24,7 +24,11 @@ async function shop(env: Record<string, string> = {}) {
   const own = async (id: string, who: string, h: number) => { await order(id, who, 'paid', h); await s.db.query(`insert into plan_entitlements(order_id,customer_id,tier,status) values($1,$2,'budget','active')`, [id, who]) }
   /** One scheduled run at hour h: queue, then the last check, then send. */
   const run = async (h: number) => { const n = mails.length; await queueFollowups(s.db, c, at(h)); await s.db.query(`update plan_mail set created_at=$1 where status='queued' and commercial and created_at > $1::timestamptz + interval '1 minute' or (commercial and status='queued' and created_at < '2027-01-01')`, [at(h)]); await drainMail(s.db, c, 20, undefined, (m) => maySend(s.db, c, m, at(h))); await s.db.query(`update plan_mail set sent_at=$1 where status='sent' and sent_at < '2027-01-01'`, [at(h)]); return mails.slice(n) }
-  return { ...s, c, mails, person, order, own, run, end: () => { globalThis.fetch = f } }
+  /** A paid tier, an unpaid website checkout, and a planner that has been used. */
+  const buys = async (id: string, who: string, tier: string, h: number) => { await own(id, who, h); await s.db.query(`update plan_orders set target=$2 where id=$1`, [id, tier]); await s.db.query(`update plan_entitlements set tier=$2 where order_id=$1`, [id, tier]) }
+  const leaves = async (id: string, who: string, h: number) => { await order(id, who, 'expired', h); await s.db.query(`update plan_orders set target='website' where id=$1`, [id]) }
+  const uses = async (id: string, date = '') => { const w = newWorkspace({ today: '2027-01-11', date }); await s.db.query(`insert into plan_workspaces(order_id,data) values($1,$2)`, [id, JSON.stringify({ ...w, tasks: [{ id: 'x1', label: 'Call venue', due: '', done: false }] })]) }
+  return { ...s, c, mails, person, order, own, buys, leaves, uses, run, end: () => { globalThis.fetch = f } }
 }
 const subjects = (m: any[]) => m.map((x) => x.subject)
 
@@ -106,3 +110,58 @@ test('erase notice: only people who never agreed, once, near day 25, with no off
   } finally { s.end() }
 })
 test('switched off: nothing is queued', async () => { const s = await shop({ PLAN_FOLLOWUPS_ENABLED: '' }); try { await s.person('a'); assert.equal(await queueFollowups(s.db, s.c, at(4)), 0); assert.equal(await queueEraseNotices(s.db, s.c), 0) } finally { s.end() } })
+
+const SELL = { PLAN_WEBSITE_SALES: 'yes' }
+test('planner buyers: three website emails counted from first use, at the upgrade price, then silence', async () => {
+  const s = await shop(SELL); try {
+    await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1')
+    assert.equal((await s.run(1)).length, 0); assert.equal((await s.run(24)).length, 0) // first seen in use at hour 1
+    const [c1] = await s.run(25); assert.equal(c1.subject, "Who's coming to your wedding?"); assert.match(c1.text, /\$27 you already paid comes off, so it's \$52 more/); assert.match(c1.text, /plan\/website\?see=try&utm_source=hwr&utm_medium=email&utm_campaign=website&utm_content=c1/); assert.match(c1.text, /access\?next=\/plan\/website/)
+    assert.deepEqual(subjects(await s.run(73)), ['Two more yeses. Does dinner cost more?']); assert.deepEqual(subjects(await s.run(121)), ['Before you print your invitations'])
+    for (const h of [145, 200, 300, 600]) assert.equal((await s.run(h)).length, 0)
+    for (const m of s.mails) { assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/); assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']) }
+  } finally { s.end() }
+})
+test('website emails stop: not for sale, not used, already bought, refunded, or a wedding after hosting ends', async () => {
+  const off = await shop(); try { await off.person('a'); await off.own('o1', 'a', 0); await off.uses('o1'); await off.run(1); assert.equal((await off.run(25)).length, 0) } finally { off.end() }
+  const s = await shop(SELL); try {
+    for (const id of ['bought', 'back', 'late']) { await s.person(id); await s.own(`o-${id}`, id, 0); await s.uses(`o-${id}`, id === 'late' ? '2028-10-01' : '') }
+    await s.run(1); await s.buys('w1', 'bought', 'website', 2); await s.db.query(`update plan_orders set refunded_cents=2700, status='refunded' where id='o-back'`)
+    assert.equal((await s.run(25)).length, 0); assert.deepEqual((await s.run(73)).map((m) => m.to[0]), ['bought@x.com']); assert.equal(s.mails[0].subject, 'Your wedding website starts with two names')
+  } finally { s.end() }
+})
+test('a wedding under 90 days away gets the other third email', async () => {
+  const s = await shop(SELL); try { await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1', '2027-03-20'); for (const h of [1, 25, 73]) await s.run(h); assert.deepEqual(subjects(await s.run(121)), ['What if the wedding schedule changes?']) } finally { s.end() }
+})
+test('stopped website checkout: one email with the right price, for new people and planner buyers', async () => {
+  const s = await shop(SELL); try {
+    await s.person('new'); await s.leaves('o1', 'new', 1); await s.person('has'); await s.own('o2', 'has', 0); await s.leaves('o3', 'has', 1); assert.equal((await s.run(24)).length, 0)
+    const got = await s.run(25), text = (who: string) => got.find((m) => m.to[0] === `${who}@x.com`).text; assert.equal(got.length, 2)
+    assert.match(text('new'), /It's \$79, one time/); assert.doesNotMatch(text('new'), /comes off/); assert.match(text('has'), /it's \$52 more/); assert.match(text('has'), /within 30 days/)
+  } finally { s.end() }
+})
+test('the price is worked out again just before sending', async () => {
+  const s = await shop(SELL); try {
+    await s.person('a'); await s.leaves('o1', 'a', 1); await queueFollowups(s.db, s.c, at(25)); await s.db.query(`update plan_mail set created_at=$1`, [at(25)]); await s.own('o2', 'a', 25)
+    await drainMail(s.db, s.c, 20, undefined, (m) => maySend(s.db, s.c, m, at(25))); assert.match(s.mails[0].text, /it's \$52 more/)
+  } finally { s.end() }
+})
+test('website owners: one nudge at 48 hours if never published, no offers', async () => {
+  const s = await shop(SELL); try {
+    const site = (id: string, live: Date | null) => s.db.query(`insert into plan_sites(id,order_id,slug,draft,live_at,expires_at) values($1,$2,$1,'{}',$3,$4)`, [`s-${id}`, `w-${id}`, live, at(9000)])
+    for (const id of ['none', 'draft', 'live']) { await s.person(id); await s.buys(`w-${id}`, id, 'website', 0) } await site('draft', null); await site('live', at(5))
+    assert.equal((await s.run(47)).length, 0); const got = Object.fromEntries((await s.run(48)).map((m) => [m.to[0], m.subject])); assert.deepEqual(got, { 'none@x.com': 'Your wedding website starts with two names', 'draft@x.com': 'Three things to check before you share your link' })
+    for (const h of [72, 120, 200]) assert.equal((await s.run(h)).length, 0); assert.doesNotMatch(s.mails.map((m) => m.text).join(), /\$/)
+  } finally { s.end() }
+})
+test('launch news: once, only for people who signed up before the website and finished the first series', async () => {
+  const s = await shop(SELL); try {
+    await s.person('a'); for (const h of [4, 48, 96, 144, 200]) await s.run(h); assert.equal(s.mails.length, 3) // signed up after the launch
+    await s.db.query(`delete from plan_mail`); await s.db.query(`update plan_enrollments set started_at='2026-12-26T06:00:00Z'`)
+    for (const [t, h] of [['t1', -200], ['t2', -150], ['t3', -46]] as const) await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,commercial,sent_at) values($1,'a',$2,'a@x.com','sent',true,$3)`, [`${t}:a`, t, at(h)])
+    assert.equal((await s.run(0)).length, 0); const got = await s.run(3); assert.deepEqual(subjects(got), ['New: a wedding website that counts your RSVPs']); assert.match(got[0].text, /It's \$79, one time, with our budget planner included/); assert.equal((await s.run(75)).length, 0)
+  } finally { s.end() }
+})
+test('a canceled email does not block the series', async () => {
+  const s = await shop(); try { await s.person('a'); await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,commercial) values('t1:a','a','t1','a@x.com','canceled',true)`); assert.equal((await s.run(4)).length, 1) } finally { s.end() }
+})

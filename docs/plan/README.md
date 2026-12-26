@@ -39,6 +39,19 @@ The top tier. Includes everything else in the shop. The couple sets up on the We
 - To open it for one account without a sale: `scripts/plan-grant.ts --email <address>`, then add `--go`.
 - Browser test, both sides: `node tests/plan/browser/site.mjs <base> <folder>`. Purchases: `purchase.mjs` lanes F and G.
 
+## Sales emails
+Rules are in `server/plan/followups.ts`, words in `server/plan/mail.ts`. Only people who agreed to tips and got a free budget. 9 AM to 7 PM where the wedding is, 24 hours apart, three in any 7 days, checked again just before sending. A purchase, refund, unsubscribe, bounce or past wedding date stops them.
+| Email | Who and when |
+|---|---|
+| t1, t2, t3 | Free budget, nothing bought: 4, 48 and 96 hours |
+| r1, r2 | Unpaid checkout for the planner or the website: once, after 24 hours |
+| a1 | Planner bought, not used after 48 hours |
+| c1, c2, c3 | Planner buyers: 24, 72 and 120 hours after first use (`plan_workspaces.used_at`). Not sent if the wedding is after hosting would end |
+| w1 | Website bought, never published after 48 hours. Two versions: started or not |
+| news | Signed up before the website went on sale (2026-12-26 8:15 AM CT) and finished t1 to t3: once, 48 hours later |
+
+`PLAN_FOLLOWUPS_ENABLED` turns all of them off. Without `PLAN_WEBSITE_SALES=yes`, c1 to c3, r2 and news stop. Preview or send yourself copies: `scripts/plan-email-preview.ts`.
+
 ## Switches
 | Name | Effect |
 |---|---|

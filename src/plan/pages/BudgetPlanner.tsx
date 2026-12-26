@@ -23,8 +23,6 @@ export default function BudgetPlanner() {
   useEffect(() => { const t = budgetToken(); (t ? api<Latest>('claim', { token: t }).catch((e) => { setNote(e.message); return api<Latest>('my-budget') }) : api<Latest>('my-budget')).then(setB).catch(() => undefined) }, [])
   // The search may still be running when someone comes straight here.
   useEffect(() => { if (b?.status !== 'working' || !b.id) return; const t = setInterval(() => { void api<Latest>('my-budget').then(setB).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [b?.status, b?.id])
-  // Links in our emails open at the example they talk about.
-  useEffect(() => { const see = new URLSearchParams(window.location.search).get('see'); if (see && /^(compare|guests|messages)$/.test(see)) setTimeout(() => document.getElementById(`see-${see}`)?.scrollIntoView(), 150) }, [])
   const s = b?.summary ?? null, p = pitch(s)
   return <Shell title="Personalized Wedding Budget & Vendor Planner" description="Turn your free wedding budget into a plan. Compare local vendors, find hidden fees, track deposits and see what your guest list costs. $27, one payment." sticky={sticky}>
     <section className="hero photo" style={photo('reception')}><div className="wrap cols h"><div className="intro"><p className="eye">Personalized Wedding Budget & Vendor Planner</p><h1>{p.title[0]} <em>{p.title[1]}</em></h1><p className="lede">{p.text}</p><div id="main-cta" className="row"><BuyButton tier="budget" /></div><Terms /></div>

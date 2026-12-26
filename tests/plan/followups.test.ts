@@ -120,7 +120,7 @@ test('planner buyers: three website emails counted from first use, at the upgrad
   const s = await shop(SELL); try {
     await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1')
     assert.equal((await s.run(1)).length, 0); assert.equal((await s.run(24)).length, 0) // first seen in use at hour 1
-    const [c1] = await s.run(25); assert.equal(idOf(c1), 'c1'); assert.match(c1.text, /\$27 you already paid comes off, so it's \$52 more/); assert.match(c1.text, /plan\/website\?see=try&utm_source=hwr&utm_medium=email&utm_campaign=website&utm_content=c1/); assert.match(c1.text, /access\?next=\/plan\/website/)
+    const [c1] = await s.run(25); assert.equal(idOf(c1), 'c1'); assert.match(c1.text, /\$27 you already paid comes off, so it's \$52 more/); assert.match(c1.text, /plan\/website\?utm_source=hwr&utm_medium=email&utm_campaign=website&utm_content=c1/); assert.match(c1.text, /access\?next=\/plan\/website/)
     assert.deepEqual(subjects(await s.run(73)), ['c2']); assert.deepEqual(subjects(await s.run(121)), ['c3'])
     for (const h of [145, 200, 300, 600]) assert.equal((await s.run(h)).length, 0)
     for (const m of s.mails) { assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/); assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']) }

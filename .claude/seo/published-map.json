@@ -1,6 +1,6 @@
 {
   "_comment": "Single source of truth for all published blog articles. Updated by article-writer Stage 5 after each publish. Used for deduplication in research and internal link suggestions in article writing.",
-  "last_updated": "2026-12-06",
+  "last_updated": "2026-12-26",
   "articles": [
     {
       "slug": "how-much-does-a-church-pew-weigh",
@@ -587,7 +587,8 @@
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
         "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
         "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
-        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas"
+        "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
       ],
       "queue_id": "kw-017"
     },
@@ -622,7 +623,8 @@
         "https://www.howardweddingrentals.com/blog/backyard-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
         "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
-        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
       ],
       "queue_id": "kw-018"
     },
@@ -719,7 +721,9 @@
         "https://www.howardweddingrentals.com/seating-chart-tool",
         "https://www.howardweddingrentals.com/contact"
       ],
-      "linked_from": [],
+      "linked_from": [
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
+      ],
       "queue_id": "kw-021"
     },
     {
@@ -819,7 +823,8 @@
         "https://www.howardweddingrentals.com/contact"
       ],
       "linked_from": [
-        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas"
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
       ],
       "queue_id": "kw-034"
     },
@@ -890,6 +895,39 @@
       ],
       "linked_from": [],
       "queue_id": "kw-035"
+    },
+    {
+      "slug": "wedding-ceremony-outline-and-script",
+      "title": "Wedding Ceremony Outline and Script: A Calm Guide",
+      "url": "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script",
+      "pillar_id": "ceremony-planning",
+      "primary_keyword": "wedding ceremony outline and script",
+      "secondary_keywords": [
+        "wedding ceremony outline for officiant",
+        "wedding ceremony outline with unity candle",
+        "wedding ceremony outline for officiant non religious",
+        "wedding ceremony outline pdf",
+        "sample wedding ceremony scripts"
+      ],
+      "published_date": "2026-12-26",
+      "last_updated": "2026-12-26",
+      "tags": [
+        "wedding ceremony outline",
+        "wedding ceremony script",
+        "ceremony planning",
+        "wedding officiant"
+      ],
+      "excerpt": "A simple wedding ceremony outline and script you can adapt, from the processional to the kiss, plus tips for your officiant and a sample to start from.",
+      "links_to": [
+        "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
+        "https://www.howardweddingrentals.com/blog/wedding-aisle-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-seating-guide",
+        "https://www.howardweddingrentals.com/services",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-checklist",
+        "https://www.howardweddingrentals.com/contact"
+      ],
+      "linked_from": [],
+      "queue_id": "kw-030"
     }
   ]
 }

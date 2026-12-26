@@ -13,7 +13,7 @@ import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, type Tier } 
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
 import { openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
 import { cleanDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
-import { alertLate, budgetStatus, budgetUpkeep, latestSummary, runBudget, type BudgetDeps } from './budgets.js'
+import { alertLate, budgetStatus, budgetUpkeep, latestSummary, readdress, runBudget, type BudgetDeps } from './budgets.js'
 import { parseDraft } from '../../src/plan/draft.js'
 
 export interface Deps extends BudgetDeps { background: (work: Promise<unknown>) => void; db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
@@ -274,7 +274,9 @@ async function budget(x: Ctx) {
   if (!categories.length) return fail(400, 'categories', 'Pick at least one thing you need.')
   if (!email) return fail(400, 'email', 'Enter a valid email address.')
   if (!budgetsOpen(x)) return fail(503, 'closed', 'Budgets are not open right now. Please try again later.')
-  if (await limited(x.db, 'budget-ip', ip(x.req), 4, 3600) || await limited(x.db, 'budget-email', email, 4, 86400)) return fail(429, 'slow_down', 'You have asked for a few budgets already. Please try again tomorrow.')
+  // Phone companies put many customers behind one address, so this is loose. The daily search limit caps the cost.
+  if (await limited(x.db, 'budget-ip', ip(x.req), 30, 3600)) return fail(429, 'slow_down', 'We have had a lot of requests from your connection. Please try again in an hour.')
+  if (await limited(x.db, 'budget-email', email, 4, 86400)) return fail(429, 'slow_down', 'We already made a few budgets for this email today. Please try again tomorrow.')
   const { v, headers } = await viewer(x, true)
   const customerId = await upsertCustomer(x.db, email), id = newId('bud')
   await optIn(x, b, customerId, v!.hash)
@@ -283,6 +285,19 @@ async function budget(x: Ctx) {
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])
   startBudget(x, id)
   return json({ id, total: categories.length }, 200, headers)
+}
+/** "Wrong email? Change it": only from the browser that asked, and only for a day. */
+async function budgetEmail(x: Ctx) {
+  const b = await body(x.req, 2000), email = cleanEmail(b.email), id = typeof b.id === 'string' ? b.id : '', { v } = await viewer(x, false)
+  if (!email) return fail(400, 'email', 'Enter a valid email address.')
+  const was = v && (await x.db.query(`select c.email from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1 and b.session_hash=$2 and b.created_at > now()-interval '1 day'`, [id, v.hash])).rows[0]
+  if (!was) return fail(404, 'not_found', 'We could not find that budget in this browser. You can ask for a new one.')
+  if (was.email === email) return fail(400, 'same', 'That is the address we already have. Check your spam folder too.')
+  if (await limited(x.db, 'budget-fix', id, 3, 86400) || await limited(x.db, 'budget-email', email, 4, 86400)) return fail(429, 'slow_down', `Too many changes. Write to ${x.config.supportEmail} and we will send it.`)
+  const customerId = await upsertCustomer(x.db, email)
+  await optIn(x, b, customerId, v!.hash)
+  await readdress(x, id, customerId)
+  return json({ email })
 }
 async function budgetProgress(x: Ctx) {
   const { v } = await viewer(x, false), id = x.url.searchParams.get('id') ?? ''
@@ -417,7 +432,7 @@ async function admin(x: Ctx) {
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
   GET: { me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
-  POST: { budget, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
+  POST: { budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)

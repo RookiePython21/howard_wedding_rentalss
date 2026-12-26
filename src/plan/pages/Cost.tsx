@@ -6,6 +6,7 @@ import { api, ApiError, loadDraft, newDraft, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, verdict, type Pick, type Summary } from '../budget'
 import { Numbers, pitch } from '../offer'
 import { NOTICE, NOTICE_VERSION } from '../notice'
+import { meantEmail } from '../emailTypo'
 
 const CTA = 'Email me my budget'
 /** Real posted prices for one Kentucky town and 100 guests, read on December 23, 2026. Checked in tests/plan/budget.test.ts. */
@@ -18,8 +19,27 @@ function Example() {
     <p style={{ marginTop: 18 }}>Your email also lists each vendor with a phone number, website and posted price when we find them.</p></>
 }
 
-function Working({ id, email, town, total, onDone }: { id: string; email: string; town: string; total: number; onDone: (s: Summary) => void }) {
-  const [s, setS] = useState({ status: 'working', done: 0, total }), [slow, setSlow] = useState(false)
+const looksRight = (e: string) => /^\S+@\S+\.\S{2,}$/.test(e.trim())
+function Meant({ meant, onYes, onNo }: { meant: string; onYes: () => void; onNo: () => void }) {
+  return <div className="note" role="alert" style={{ margin: '0 0 14px' }}><p style={{ overflowWrap: 'anywhere' }}>Did you mean <strong>{meant}</strong>?</p><div className="row" style={{ marginTop: 10 }}><button type="button" className="btn" onClick={onYes}>Yes, use that</button><button type="button" className="btn alt" onClick={onNo}>No, keep mine</button></div></div>
+}
+function FixEmail({ id, onFixed }: { id: string; onFixed: (email: string) => void }) {
+  const [open, setOpen] = useState(false), [to, setTo] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [asked, setAsked] = useState(''), meant = asked === to ? null : meantEmail(to)
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('')
+    if (!looksRight(to)) return setErr('Enter the right email address.')
+    if (meant) return
+    setBusy(true)
+    try { const r = await api<{ email: string }>('budget-email', { id, email: to, notice: NOTICE_VERSION }); setOpen(false); setTo(''); onFixed(r.email) } catch (x) { setErr((x as ApiError).message) }
+    setBusy(false)
+  }
+  if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Wrong email? Change it</button>
+  return <form onSubmit={send} noValidate style={{ marginTop: 14 }}><div className="field"><label htmlFor="fix">Correct email address</label><input id="fix" type="email" autoComplete="email" autoFocus value={to} onChange={(e) => { setTo(e.target.value); setErr('') }} /></div>
+    {meant && looksRight(to) && <Meant meant={meant} onYes={() => setTo(meant)} onNo={() => setAsked(to)} />}<p className="err" role="alert" style={{ margin: err ? '0 0 12px' : 0 }}>{err}</p><button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send it here'}</button></form>
+}
+
+function Working({ id, email: first, town, total, onDone }: { id: string; email: string; town: string; total: number; onDone: (s: Summary) => void }) {
+  const [email, setEmail] = useState(first), [s, setS] = useState({ status: 'working', done: 0, total }), [slow, setSlow] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { box.current?.focus(); box.current?.scrollIntoView({ block: 'center' }) }, [])
   useEffect(() => {
@@ -42,6 +62,7 @@ function Working({ id, email, town, total, onDone }: { id: string; email: string
     <h2>{sent ? (mine ? `Your ${town} estimate` : 'Your budget is on its way') : `Checking prices near ${town}`}</h2>
     {mine && <div style={{ marginBottom: 16 }}><Numbers s={mine} detail /></div>}<p className={sent ? 'last' : undefined}>{sent ? <>We sent {mine ? 'the vendor list and prices' : 'it'} to <strong>{email}</strong>. If you do not see it in a few minutes, check your spam folder.</> : slow ? <>This one is taking longer than usual. We will email <strong>{email}</strong> as soon as it is done.</> : <>We are reading what local vendors charge. This usually takes a few minutes, and you can close this page. We will email <strong>{email}</strong>.</>}</p>
     {!sent && <p className="hint">{s.done} of {s.total} done</p>}</div>
+    <FixEmail id={id} onFixed={setEmail} />
     </div>
     <PurchaseBox tier="budget"><p><strong>{p.title.join(' ')}</strong> {over ? p.text : mine ? p.text : 'Your vendors and prices move into it as soon as they are ready, so you can start now.'}</p><ul className="plain"><li>Compare your local vendors side by side.</li><li>Discover hidden expenses before you book.</li><li>Explore ways to lower the cost, based on what matters to you.</li><li>Track deposits, payments and booking deadlines.</li><li>See how your guest list changes the total.</li></ul><p><Link to="/plan/budget-planner">See inside first</Link></p></PurchaseBox></div>
 }
@@ -49,7 +70,7 @@ function Working({ id, email, town, total, onDone }: { id: string; email: string
 function Intake({ onDone }: { onDone: (s: Summary) => void }) {
   const { me, ready } = usePlan()
   const [town, setTown] = useState(''), [state, setState] = useState(''), [guests, setGuests] = useState<number | null>(null), [picks, setPicks] = useState<Pick[]>([]), [money, setMoney] = useState<number | null>(null), [date, setDate] = useState(''), [email, setEmail] = useState('')
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [job, setJob] = useState<{ id: string; total: number } | null>(null), started = useRef(false)
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [job, setJob] = useState<{ id: string; total: number } | null>(null), [ask, setAsk] = useState(false), [kept, setKept] = useState(''), meant = kept === email ? null : meantEmail(email), started = useRef(false)
   const begin = () => { if (!started.current) { started.current = true; track('report_start') } }
   const stop = (m: string, field: string) => { setErr(m); document.querySelector<HTMLElement>(`#intake ${field}`)?.focus() }
   const submit = async (e: React.FormEvent) => {
@@ -58,7 +79,8 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
     if (!state) return stop('Choose a state.', '#state')
     if (!guests) return stop('Enter a guest count. A rough number is fine.', '#guests input')
     if (!picks.length) return stop('Pick at least one thing you need.', 'fieldset input')
-    if (!/^\S+@\S+\.\S{2,}$/.test(email.trim())) return stop('Enter the email address for your budget.', '#email')
+    if (!looksRight(email)) return stop('Enter the email address for your budget.', '#email')
+    if (meant) { setAsk(true); return stop('', '#email') }
     setBusy(true)
     try {
       const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, notice: NOTICE_VERSION })
@@ -76,7 +98,8 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
       <div className="field" id="guests"><NumberField label="Guests" value={guests} onChange={(n) => { setGuests(n); setErr('') }} max={5000} /></div></div>
     <div className="duo"><div className="field"><NumberField label="Total budget (optional)" money value={money} onChange={setMoney} /></div><div className="field"><label htmlFor="wdate">Wedding date (optional)</label><DateInput id="wdate" value={date} onSet={setDate} /></div></div>
     <fieldset><legend>What do you need prices for?</legend><div className="picks">{PICKS.map(([id, label]) => <label key={id} className="tick"><input type="checkbox" checked={picks.includes(id)} onChange={() => { setPicks(picks.includes(id) ? picks.filter((p) => p !== id) : [...picks, id]); setErr('') }} />{label}</label>)}</div></fieldset>
-    <div className="field"><label htmlFor="email">Where should we send it?</label><input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setErr('') }} /></div>
+    <div className="field"><label htmlFor="email">Where should we send it?</label><input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onBlur={() => setAsk(true)} onChange={(e) => { setEmail(e.target.value); setErr(''); setAsk(false) }} /></div>
+    {ask && meant && looksRight(email) && <Meant meant={meant} onYes={() => { setEmail(meant); setAsk(false) }} onNo={() => setKept(email)} />}
     <p className="err" role="alert" style={{ margin: err ? '0 0 12px' : 0 }}>{err}</p>
     {ready && !me.budgetsOpen ? <p className="note">Budgets are not open right now. Please check back soon.</p> : <button id="build" className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Sending…' : CTA}</button>}
     <p className="hint" style={{ margin: '12px 0 0' }}>{NOTICE} <Link to="/privacy">Privacy</Link></p></form>

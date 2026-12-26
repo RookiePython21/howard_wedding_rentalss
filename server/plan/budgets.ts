@@ -67,6 +67,34 @@ async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signa
 
 const listsFor = async (q: Q, b: any) => (await q.query(`select category, status, data, lease_until > now() leased from plan_town_lists where id = any($1::text[])`, [b.categories.map((c: string) => key(b.town, b.state, c))])).rows // eslint-disable-line @typescript-eslint/no-explicit-any
 
+type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+/** `b` is the budget row with its customer's email. */
+async function queueMail(q: Q, d: BudgetDeps, b: Row, result: BudgetResult): Promise<string> {
+  const key = `budget:${b.id}`, tips = (await q.query(`select 1 from plan_consents where customer_id=$1 and withdrawn_at is null and text_version=$2`, [b.customer_id, NOTICE_VERSION])).rows.length > 0
+  await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, b.id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
+  return key
+}
+
+/** Moves a budget to a corrected address. If it already went out, it is sent again. The caller has checked that this browser asked for it. */
+export async function readdress(d: BudgetDeps, id: string, customerId: string): Promise<void> {
+  const again = await d.db.tx(async (q) => {
+    const was = (await q.query(`select * from plan_budgets where id=$1 for update`, [id])).rows[0]
+    if (!was || was.customer_id === customerId) return null
+    await q.query(`update plan_budgets set customer_id=$2 where id=$1`, [id, customerId])
+    // The wrong address may belong to a stranger, so it leaves the tips list unless it has a budget or order of its own.
+    const alone = (await q.query(`select 1 where not exists(select 1 from plan_budgets where customer_id=$1) and not exists(select 1 from plan_orders where customer_id=$1)`, [was.customer_id])).rows.length > 0
+    if (alone) {
+      await q.query(`delete from plan_consents where customer_id=$1 and withdrawn_at is null`, [was.customer_id])
+      await q.query(`delete from plan_enrollments where customer_id=$1`, [was.customer_id])
+    }
+    await q.query(`update plan_mail set dedupe=dedupe||':was:'||id, status=case when status in ('queued','retry') then 'canceled' else status end where dedupe=$1`, [`budget:${id}`])
+    if (was.status !== 'sent' || !was.result) return null // still searching: it goes to the new address when it is done
+    const b = (await q.query(`select b.*, c.email from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1`, [id])).rows[0]
+    return queueMail(q, d, b, was.result as BudgetResult)
+  })
+  if (again) await drainMail(d.db, d.config, 1, again)
+}
+
 /** Sends every waiting budget in this town whose lists are all settled. Marked and queued together, so it goes out once. */
 async function finish(d: BudgetDeps, town: string, state: string) {
   const waiting = (await d.db.query(`select id from plan_budgets where status='working' and lower(town)=lower($1) and state=$2`, [town, state])).rows
@@ -80,9 +108,7 @@ async function finish(d: BudgetDeps, town: string, state: string) {
       const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)?.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
       const result: BudgetResult = { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) }
       await q.query(`update plan_budgets set status='sent', sent_at=now(), result=$2 where id=$1`, [id, JSON.stringify(result)])
-      const key = `budget:${id}`, tips = (await q.query(`select 1 from plan_consents where customer_id=$1 and withdrawn_at is null and text_version=$2`, [b.customer_id, NOTICE_VERSION])).rows.length > 0
-      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
-      return key
+      return queueMail(q, d, b, result)
     })
     if (dedupe) await drainMail(d.db, d.config, 1, dedupe)
   }

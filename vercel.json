@@ -3,6 +3,7 @@
   "trailingSlash": false,
   "redirects": [
     { "source": "/plan", "destination": "/plan/cost", "permanent": false },
+    { "source": "/plan/(venues|planner|handoff)", "destination": "/plan/budget-planner", "permanent": false },
     {
       "source": "/(.*)",
       "has": [{ "type": "host", "value": "howardweddingrentals.com" }],

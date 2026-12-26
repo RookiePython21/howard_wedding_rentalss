@@ -54,7 +54,7 @@ export const hiddenOffer = (t: Tier) => read(S, `hwr_plan_no_${t}`) === '1'
 export const hideOffer = (t: Tier) => write(S, `hwr_plan_no_${t}`, '1')
 
 /** Experiments are off. Turn one on by listing it in VITE_PLAN_EXPERIMENTS; run one at a time. */
-export const EXPERIMENTS = { result_offer: ['kit', 'planner'], upgrade_style: ['inline', 'preview'] } as const
+export const EXPERIMENTS = { upgrade_style: ['inline', 'preview'] } as const
 export function variant<K extends keyof typeof EXPERIMENTS>(k: K): (typeof EXPERIMENTS)[K][number] {
   const arms = EXPERIMENTS[k]; if (!String(import.meta.env.VITE_PLAN_EXPERIMENTS ?? '').split(',').includes(k)) return arms[0]
   const saved = read(L, `hwr_plan_x_${k}`); if (saved && (arms as readonly string[]).includes(saved)) return saved as (typeof arms)[number]

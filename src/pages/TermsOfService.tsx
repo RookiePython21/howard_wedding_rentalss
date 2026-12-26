@@ -117,7 +117,7 @@ export default function TermsOfService() {
                 <div>
                   <h2 className="font-playfair text-xl text-[#2c1f0e] mb-3">10. Digital planning tools</h2>
                   <p>
-                    Digital planning files are sold separately from rentals. One purchase covers one wedding, and you may share the files with your partner and the people helping you. Please do not resell or post them. The refund terms for digital files are shown beside the buy button before you pay. The rental cancellation terms above do not apply to them. Reports and workbooks do math on the numbers you enter. They are planning aids, not quotes, and not legal, tax, or financial advice.
+                    Digital planning files are sold separately from rentals. One purchase covers one wedding, and you may share the files with your partner and the people helping you. Please do not resell or post them. The refund terms for digital files are shown beside the buy button before you pay. The rental cancellation terms above do not apply to them. Reports and workbooks do math on the numbers you enter. They are planning aids, not quotes, and not legal, tax, or financial advice. A wedding website is hosted for 18 months from the day you buy it. It does not renew by itself.
                   </p>
                 </div>
 

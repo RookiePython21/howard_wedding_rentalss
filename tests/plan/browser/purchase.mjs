@@ -191,7 +191,7 @@ await Promise.all([
     await press('Vendors'); await press('Edit details'); await wait(200); const box = await t.evaluateHandle(() => [...document.querySelectorAll('.vedit input')].find((e) => e.labels[0]?.textContent === 'Vendor name')); await box.click({ clickCount: 3 }); await box.type('Renamed Catering')
     await t.waitForFunction(() => document.querySelector('.saved').textContent === 'Saved', { timeout: 10000 }); await t.reload({ waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'a change survives a reload')
     if (process.env.COOKIE_FILE) (await import('node:fs')).writeFileSync(process.env.COOKIE_FILE, (await t.cookies()).find((c) => c.name === 'hwr_plan').value)
-    await t.setViewport({ width: 390, height: 844 }); await buy(t, 'planner', 2200, m, 'plan to workbook'); await t.goto(`${base}/plan/my-plan`, { waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'the plan carries over after an upgrade')
+    await t.setViewport({ width: 390, height: 844 }); await buy(t, 'website', 5200, m, 'plan to website'); await t.goto(`${base}/plan/my-plan`, { waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'the plan carries over after an upgrade')
   }),
 ])
 console.log(`${n} purchase checks, ${bad} failed`)

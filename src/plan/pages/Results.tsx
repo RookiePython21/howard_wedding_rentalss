@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BuyButton, Dialog, DateInput, NumberField, Shell, usePlan } from '../ui'
-import { api, ApiError, clearDraft, download, loadDraft, saveDraft, track, variant } from '../client'
+import { api, ApiError, clearDraft, download, loadDraft, saveDraft, track } from '../client'
 import { assumptions, draftToPlan, parseDraft, pasteRows, snapshot, unpriced, type CategoryEntry, type Draft } from '../draft'
 import { calculate, CATEGORIES, CATEGORY_LABEL, feeQuestions, guestScenarios, quoteRequest, type CategoryId } from '../engine'
 import { usd } from '../catalog'
@@ -41,7 +41,6 @@ function Report({ first, onClear }: { first: Draft; onClear: () => void }) {
   useEffect(() => { if (!jump.current) return; const n = document.getElementById(jump.current); jump.current = null; n?.scrollIntoView({ block: 'center' }); (n?.querySelector<HTMLElement>('.edit input') ?? n)?.focus({ preventScroll: true }) })
   const q = feeQuestions(d.fees); const pct = (label: string, k: 'serviceBps' | 'taxBps' | 'contingencyBps', hint: string) => <NumberField label={label} value={d[k] / 100} max={100} hint={hint} onChange={(n) => change({ ...d, [k]: Math.round((n ?? 0) * 100) })} />
   const pdf = async () => { const { buildReportPdf } = await import('../report'); download('Wedding-Budget-Report.pdf', buildReportPdf(d) as BlobPart, 'application/pdf'); track('report_download'); setMsg('Downloaded.') }
-  const planner = variant('result_offer') === 'planner'
   return <>
     <section className="hero dash"><div className="wrap">
       <div className="dtop"><h1>Your wedding at a glance</h1><div className="row noprint"><button className="btn" onClick={pdf}>Download my report</button><Dialog label="Email my report" title="Email my report">{() => <EmailForm draft={d} />}</Dialog><button className="link" onClick={() => window.print()}>Print</button></div></div>
@@ -59,11 +58,11 @@ function Report({ first, onClear }: { first: Draft; onClear: () => void }) {
       <div className="card" id="fees"><h3>Fees people miss</h3><FeeCheck value={d.fees} onChange={(id, v) => change({ ...d, fees: { ...d.fees, [id]: v } })} /><h3>A message you can send</h3><p className="note" style={{ margin: 0 }}>{quoteRequest(d.guests)}</p></div>
     </div></div></section>
     <section className="band noprint"><div className="wrap cols h"><div><h2>{q.length ? 'Your next question' : 'Got a quote in hand?'}</h2><p className="lede">{q[0]?.question ?? 'Put your vendors side by side before you sign.'}</p>
-      <p>{planner ? 'The planner keeps quotes, payments, RSVPs and the day in one workbook. The venue kit is included.' : 'The Budget & Vendor Planner compares every vendor on the full cost, tracks deposits and shows ways to save. It opens with the vendors from your free budget.'}</p><BuyButtonOnDark tier={planner ? 'planner' : 'budget'} /><p style={{ marginTop: 16 }}><Link to={planner ? '/plan/venues' : '/plan/planner'} style={{ color: '#fff' }}>{planner ? 'Or start with the $9 kit' : 'Or see the full workbook'}</Link></p></div><VenueCompare /></div></section>
+      <p>The Budget & Vendor Planner compares every vendor on the full cost, tracks deposits and shows ways to save. It opens with the vendors from your free budget.</p><BuyButtonOnDark /><p style={{ marginTop: 16 }}><Link to="/plan/website" style={{ color: '#fff' }}>Or see the wedding website, planner included</Link></p></div><VenueCompare /></div></section>
     <section className="noprint"><div className="wrap" style={{ maxWidth: 820 }}><h2>Take your numbers with you</h2><p>These help if you use the workbooks later. They hold amounts only, no names.</p><div className="row"><button className="btn alt" onClick={() => { download('Wedding-Report-Numbers.json', JSON.stringify(snapshot(d)), 'application/json'); setMsg('Downloaded.') }}>Download the numbers file</button><button className="btn alt" onClick={() => navigator.clipboard.writeText(pasteRows(d)).then(() => setMsg('Copied. Paste into cell C6 of the Plan tab.'), () => setMsg('Your browser blocked copying. Use the numbers file.'))}>Copy rows for the workbook</button><button className="link" onClick={() => { if (window.confirm('Clear this report from this device?')) { clearDraft(); onClear() } }}>Clear my report</button></div><p role="status">{msg}</p>{me.tier && <p><Link to="/plan/order">Open my files</Link></p>}</div></section>
   </>
 }
-const BuyButtonOnDark = ({ tier }: { tier: 'budget' | 'planner' }) => <div style={{ background: '#fdfcf8', color: '#2c1f0e', borderRadius: 4, padding: 20, display: 'inline-block', maxWidth: '100%' }}><BuyButton tier={tier} /><p className="hint" style={{ margin: '10px 0 0' }}>One payment. No subscription. <Link to={tier === 'budget' ? '/plan/budget-planner' : '/plan/planner'}>See what is inside</Link></p></div>
+const BuyButtonOnDark = () => <div style={{ background: '#fdfcf8', color: '#2c1f0e', borderRadius: 4, padding: 20, display: 'inline-block', maxWidth: '100%' }}><BuyButton tier="budget" /><p className="hint" style={{ margin: '10px 0 0' }}>One payment. No subscription. <Link to="/plan/budget-planner">See what is inside</Link></p></div>
 
 export default function Results() {
   const [d, setD] = useState<Draft | null | undefined>(undefined); useEffect(() => setD(loadDraft()), [])

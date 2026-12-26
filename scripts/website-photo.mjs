@@ -1,0 +1,13 @@
+// Makes public/plan/product-website.jpg, the picture on Stripe's checkout page, from the live sample site.
+// node scripts/website-photo.mjs <base url>
+import puppeteer from 'puppeteer-core'
+import { readFileSync } from 'node:fs'
+const [base] = process.argv.slice(2), b = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
+const shot = async (w, h, theme) => { const t = await b.newPage(); await t.setViewport({ width: w, height: h, deviceScaleFactor: 2 }); await t.goto(`${base}/plan/access`, { waitUntil: 'load' }); await t.evaluate((u, h) => { document.body.innerHTML = `<iframe src="${u}" style="border:0;width:100%;height:${h}px;display:block"></iframe>` }, `/api/plan/site-demo?a=Emma&b=Jack&date=2027-10-09&theme=${theme}`, h)
+  const f = await t.waitForFrame((x) => x.url().includes('site-demo')); await f.waitForFunction(() => /Emma[\s\S]*Jack/i.test(document.querySelector('h1')?.innerText ?? '')); await f.evaluate(() => [...document.querySelectorAll('body *')].find((e) => e.childElementCount === 0 && e.textContent.startsWith('Preview.'))?.remove()); await new Promise((r) => setTimeout(r, 800)); const s = await t.screenshot({ encoding: 'base64' }); await t.close(); return `data:image/png;base64,${s}` }
+const laptop = await shot(1100, 688, 'garden'), phone = await shot(390, 800, 'garden'), bg = `data:image/webp;base64,${readFileSync('public/plan/photo/lawn.webp', 'base64')}`
+const t = await b.newPage(); await t.setViewport({ width: 1200, height: 1200 })
+await t.setContent(`<style>*{box-sizing:border-box;margin:0}body{width:1200px;height:1200px;overflow:hidden;position:relative;background:#2c1f0e}.bg{position:absolute;inset:-30px;background:url(${bg}) center/cover;filter:blur(7px) brightness(.62)}
+.l{position:absolute;left:60px;top:235px;width:1010px;background:#17130e;padding:18px 18px 20px;border-radius:24px 24px 0 0;box-shadow:0 30px 60px #0008}.l img{display:block;width:100%;border-radius:4px}.k{position:absolute;left:12px;top:882px;width:1106px;height:27px;background:linear-gradient(#e9dfcb,#b9ab91);border-radius:0 0 22px 22px}
+.p{position:absolute;right:42px;top:436px;width:270px;background:#17130e;padding:11px;border-radius:40px;box-shadow:0 24px 50px #000a}.p img{display:block;width:100%;border-radius:30px}</style><div class="bg"></div><div class="l"><img src="${laptop}"></div><div class="k"></div><div class="p"><img src="${phone}"></div>`, { waitUntil: 'load' })
+await t.screenshot({ path: 'public/plan/product-website.jpg', type: 'jpeg', quality: 86 }); await b.close()

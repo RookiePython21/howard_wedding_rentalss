@@ -43,8 +43,8 @@ The top tier. Includes everything else in the shop. The couple sets up on the We
 | Name | Effect |
 |---|---|
 | `VITE_PLAN_SHOP=on` | Shows the shop in nav, /shop, sitemap, search and legal pages. Needs a rebuild. |
-| `PLAN_WEBSITE_SALES=yes` | Puts the $79 website on sale and in the menu. Published sites and replies work either way. |
-| `PLAN_OLD_PRODUCTS=off` | Takes the $9, $49 and $69 products off sale. Past buyers keep their files and credit. |
+| `PLAN_WEBSITE_SALES=yes` | Puts the $79 website on sale and in the menu. On since 2026-12-26. Published sites and replies work either way. |
+| `PLAN_OLD_PRODUCTS=off` | Takes the $9, $49 and $69 products off sale. Off since 2026-12-26; `vercel.json` also redirects their pages to the $27 planner, so remove that line to bring them back. Past buyers keep their files and credit. |
 | `PLAN_CHECKOUT_ENABLED=yes` | Opens checkout. |
 | `PLAN_LIVE_APPROVED=yes` | Lets a live Stripe key take payments. |
 | `PLAN_TAX_ENABLED=yes` | Stripe Tax. Needs registrations in Stripe first. |

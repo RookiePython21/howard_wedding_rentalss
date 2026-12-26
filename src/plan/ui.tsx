@@ -7,7 +7,7 @@ import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me }
 import './plan.css'
 
 /** Until the server answers. Change this when the products on sale change. */
-const ON_SALE: Tier[] = ['venue', 'budget', 'planner', 'complete']
+const ON_SALE: Tier[] = ['budget', 'website']
 const DEFAULT: Me = { forSale: ON_SALE, tier: null, checkoutEnabled: false, testMode: false, mailEnabled: false, budgetsOpen: true, refundTerms: null, taxEnabled: false, verifiedEmail: false, supportEmail: 'contact@howardweddingrentals.com', quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, null)])) as Me['quotes'] }
 const Ctx = createContext<{ me: Me; ready: boolean; failed: boolean; refresh: () => Promise<void> }>({ me: DEFAULT, ready: false, failed: false, refresh: async () => undefined })
 export const usePlan = () => useContext(Ctx)
@@ -36,7 +36,7 @@ export function Shell({ title, description, noindex, sticky, children }: { title
         <footer className="end"><div className="wrap">
           <div className="fcols">
             <div><h2>Howard Wedding Rentals</h2><p>Planning tools from the same team that rents church pews for weddings. Use them for a wedding anywhere. You do not need to rent anything from us.</p></div>
-            <div><h2>Planning tools</h2><ul><li><Link to="/plan/cost">Free wedding budget</Link></li><li><Link to="/seating-chart-tool">Free seating chart tool</Link></li><li><Link to="/plan/access">Find my purchases</Link></li></ul></div>
+            <div><h2>Planning tools</h2><ul><li><Link to="/plan/cost">Free wedding budget</Link></li>{me.forSale.includes('website') && <li><Link to="/plan/website">Wedding website and guest list</Link></li>}<li><Link to="/seating-chart-tool">Free seating chart tool</Link></li><li><Link to="/plan/access">Find my purchases</Link></li></ul></div>
             <div><h2>Contact us</h2><ul><li><a href={`mailto:${me.supportEmail}`}>Get help by email</a></li><li><Link to="/privacy">Privacy</Link></li><li><Link to="/terms-of-service">Terms</Link></li></ul></div>
           </div><p className="fend">© {new Date().getFullYear()} Howard Wedding Rentals</p>
         </div></footer>

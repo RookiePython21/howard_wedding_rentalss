@@ -5,7 +5,7 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
   const stripeKey = env.PLAN_STRIPE_SECRET_KEY ?? ''
   const live = stripeKey.startsWith('sk_live_') || stripeKey.startsWith('rk_live_')
   return {
-    stripeKey, live,
+    stripeKey, live, jobsOnVisit: live,
     webhookSecret: env.PLAN_STRIPE_WEBHOOK_SECRET ?? '',
     databaseUrl: env.PLAN_DATABASE_URL ?? '',
     signingSecret: env.PLAN_SIGNING_SECRET ?? '',

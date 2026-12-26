@@ -12,7 +12,7 @@ Off by default. With `VITE_PLAN_SHOP` unset, the nav link, the /shop card, the s
 7. Set `PLAN_ORIGIN`, then `PLAN_CHECKOUT_ENABLED=yes`. A live key also needs `PLAN_LIVE_APPROVED=yes`.
 8. Email: `PLAN_RESEND_API_KEY` and `PLAN_MAIL_FROM` on a verified domain (SPF and DKIM). Follow-up emails also need `PLAN_POSTAL_ADDRESS` and `PLAN_FOLLOWUPS_ENABLED=yes`.
 
-The daily cron job retries mail and catches missed webhooks. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
+The scheduled job retries mail and catches missed webhooks. It runs daily on Vercel, every 15 minutes from GitHub Actions, and at most every 10 minutes when someone opens a planning page. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
 
 ## Free town budget (/plan/cost)
 The couple gives town, state, guests, picks and email. `POST /api/plan/budget` answers at once, then the search runs in the background (60 to 90 seconds a category, 300 second limit) and one email goes out. For each category: the mean of the posted prices, less $1,000 to plus $1,000, never below the cheapest posted price. Per-guest prices are multiplied by the guest count. No posted price means no range. Math is in `src/plan/budget.ts`, search in `server/plan/vendors.ts`.
@@ -31,10 +31,20 @@ Step 2 of the funnel. The free budget page and its email both lead to it. `/plan
 - Payment reminders are off until the couple ticks the box. The daily cron job sends them.
 - Before deploying: run steps 3 and 4 again (new table `plan_workspaces`, new columns, new Stripe product).
 
+## $79 wedding website (/plan/website, /plan/my-plan#website, /w/<address>)
+The top tier. Includes everything else in the shop. The couple sets up on the Website and Guests tabs; guests see `/w/<address>`, built whole on the server from published fields only (`server/plan/sitepage.ts`). Rules are in `server/plan/sites.ts`, shared logic in `src/plan/site.ts`, screens in `src/plan/siteui.tsx`.
+- Edits go to a draft. Guests see them after Publish. A refund, an end date in the past, or Unpublish closes the site. Hosting is 18 months from payment; guest data is erased 30 days after.
+- Reply by text link (private, can be replaced), by exact full name (first reply only), or marked by the couple.
+- Before deploying: run steps 3 and 4 of set up again (new tables, new Stripe product).
+- To open it for one account without a sale: `scripts/plan-grant.ts --email <address>`, then add `--go`.
+- Browser test, both sides: `node tests/plan/browser/site.mjs <base> <folder>`. Purchases: `purchase.mjs` lanes F and G.
+
 ## Switches
 | Name | Effect |
 |---|---|
 | `VITE_PLAN_SHOP=on` | Shows the shop in nav, /shop, sitemap, search and legal pages. Needs a rebuild. |
+| `PLAN_WEBSITE_SALES=yes` | Puts the $79 website on sale and in the menu. Published sites and replies work either way. |
+| `PLAN_OLD_PRODUCTS=off` | Takes the $9, $49 and $69 products off sale. Past buyers keep their files and credit. |
 | `PLAN_CHECKOUT_ENABLED=yes` | Opens checkout. |
 | `PLAN_LIVE_APPROVED=yes` | Lets a live Stripe key take payments. |
 | `PLAN_TAX_ENABLED=yes` | Stripe Tax. Needs registrations in Stripe first. |

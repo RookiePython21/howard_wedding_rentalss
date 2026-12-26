@@ -22,6 +22,7 @@ const publicOrder = (o: any) => ({ order: o.id, status: o.status, tier: o.target
 
 // ---- GET ------------------------------------------------------------------------------------
 async function me(x: Ctx) {
+  jobsOnVisit(x)
   const { v, headers } = await viewer(x, false)
   const tier = v ? ownedTier(await entitlements(x.db, v)) : null
   return json({
@@ -372,8 +373,10 @@ async function resume(x: Ctx) {
   if (typeof id === 'string') startBudget(x, id)
   return json({ ok: true })
 }
-async function cron(x: Ctx) {
-  if (!ours(x)) return fail(401, 'auth', 'Not allowed')
+async function cron(x: Ctx) { return ours(x) ? json(await runJobs(x)) : fail(401, 'auth', 'Not allowed') }
+/** Outside schedulers can start late or not at all, so page visits also start the job, at most once every 10 minutes. */
+const jobsOnVisit = (x: Ctx) => { if (x.config.jobsOnVisit) x.background((async () => { if (!(await limited(x.db, 'jobs', 'all', 1, 600))) await runJobs(x) })().catch((e) => console.error('plan jobs failed', String((e as Error).message).slice(0, 200)))) }
+async function runJobs(x: Ctx) {
   const reconciled = await reconcile(x.db, x.stripe, x.config)
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const reminders = await queueReminders(x.db)
@@ -384,7 +387,7 @@ async function cron(x: Ctx) {
   await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase','replies','hosting','partner') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
-  return json({ reconciled, reminders, queued, late, mail })
+  return { reconciled, reminders, queued, late, mail }
 }
 
 async function admin(x: Ctx) {

@@ -158,3 +158,11 @@ test('seating chart: keeps tables, matches names, adds only yes, flags people wh
   const r = mergeSeating(old, hs, make); assert.equal(r.added, 1); assert.deepEqual(r.stillSeated, ['Bo Lee']); assert.deepEqual(r.guests.map((g) => [g.name, g.tableId, g.rsvpStatus]), [['ann lee', 't1', 'Yes'], ['Bo Lee', 't2', 'No'], ['Zed', null, 'Yes'], ['Cy Lee', null, 'Yes']])
   assert.equal(mergeSeating(r.guests, hs, make).added, 0)
 })
+test('page visits start the email job, at most once every 10 minutes', async () => {
+  const s = await shop(); try {
+    s.deps.config = { ...s.deps.config, jobsOnVisit: true }; const jobs = async () => { await s.settled(); return (await s.db.query(`select status from plan_mail where dedupe like 'visit%' order by id`)).rows.map((r) => r.status) }
+    const put = (k: string) => s.db.query(`insert into plan_mail(dedupe,template,to_email,payload) values($1,'hosting','a@x.com','{"until":"2028-01-01"}')`, [k])
+    await put('visit1'); await s.browser().call('GET', 'me'); assert.deepEqual(await jobs(), ['sent']); await put('visit2'); await s.browser().call('GET', 'me'); assert.deepEqual(await jobs(), ['sent', 'queued'])
+    await s.db.query(`update plan_rate_limits set resets_at=now()-interval '1 second'`); await s.browser().call('GET', 'me'); assert.deepEqual(await jobs(), ['sent', 'sent'])
+  } finally { s.end() }
+})

@@ -6,14 +6,15 @@ import { assumptions, draftToPlan, parseDraft, pasteRows, snapshot, unpriced, ty
 import { calculate, CATEGORIES, CATEGORY_LABEL, feeQuestions, guestScenarios, quoteRequest, type CategoryId } from '../engine'
 import { usd } from '../catalog'
 import { FeeCheck, VenueCompare } from '../demos'
+import { NOTICE_VERSION, REPORT_NOTICE } from '../notice'
 import { Dashboard, STAGE_LABEL, stageOf, whole } from '../dashboard'
 
 function EmailForm({ draft }: { draft: Draft }) {
-  const { me } = usePlan(); const [email, setEmail] = useState(''), [ok, setOk] = useState(false), [state, setState] = useState<'idle' | 'busy' | 'sent' | 'retrying'>('idle'), [err, setErr] = useState('')
+  const { me } = usePlan(); const [email, setEmail] = useState(''), [state, setState] = useState<'idle' | 'busy' | 'sent' | 'retrying'>('idle'), [err, setErr] = useState('')
   if (!me.mailEnabled) return <p className="note">Email is not switched on yet. Download the report instead. It is the same file.</p>
-  const send = async (e: React.FormEvent) => { e.preventDefault(); setErr(''); setState('busy'); try { setState((await api<{ status: 'sent' | 'retrying' }>('report-email', { email, marketing: ok, draft: { ...draft, date: '' } })).status) } catch (x) { setErr((x as ApiError).message); setState('idle') } }
+  const send = async (e: React.FormEvent) => { e.preventDefault(); setErr(''); setState('busy'); try { setState((await api<{ status: 'sent' | 'retrying' }>('report-email', { email, notice: NOTICE_VERSION, draft: { ...draft, date: '' } })).status) } catch (x) { setErr((x as ApiError).message); setState('idle') } }
   if (state === 'sent' || state === 'retrying') return <p role="status"><strong>{state === 'sent' ? 'Sent. Check your inbox, and your spam folder.' : 'It did not go through yet. We will keep trying. You can also download it now.'}</strong></p>
-  return <form onSubmit={send}><label htmlFor="em">Email address</label><input id="em" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /><label className="tick"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />Email me wedding planning tips and offers from Howard Wedding Rentals. (Optional)</label><p className="hint">We use your address to send this report. <Link to="/privacy">Privacy</Link></p><p className="err" role="alert">{err}</p><button className="btn" disabled={state === 'busy'}>{state === 'busy' ? 'Sending…' : 'Send my report'}</button></form>
+  return <form onSubmit={send}><label htmlFor="em">Email address</label><input id="em" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /><p className="hint">{REPORT_NOTICE} <Link to="/privacy">Privacy</Link></p><p className="err" role="alert">{err}</p><button className="btn" disabled={state === 'busy'}>{state === 'busy' ? 'Sending…' : 'Send my report'}</button></form>
 }
 
 function LineRow({ d, id, amount, open, setOpen, set }: { d: Draft; id: CategoryId; amount: number | null; open: boolean; setOpen: (v: boolean) => void; set: (c: Partial<CategoryEntry>) => void }) {

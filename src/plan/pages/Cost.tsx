@@ -5,6 +5,7 @@ import { trackFreeBudget } from '../../services/analytics'
 import { api, ApiError, loadDraft, newDraft, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, verdict, type Pick, type Summary } from '../budget'
 import { Numbers, pitch } from '../offer'
+import { NOTICE, NOTICE_VERSION } from '../notice'
 
 const CTA = 'Email me my budget'
 /** Real posted prices for one Kentucky town and 100 guests, read on December 23, 2026. Checked in tests/plan/budget.test.ts. */
@@ -47,7 +48,7 @@ function Working({ id, email, town, total, onDone }: { id: string; email: string
 
 function Intake({ onDone }: { onDone: (s: Summary) => void }) {
   const { me, ready } = usePlan()
-  const [town, setTown] = useState(''), [state, setState] = useState(''), [guests, setGuests] = useState<number | null>(null), [picks, setPicks] = useState<Pick[]>([]), [money, setMoney] = useState<number | null>(null), [date, setDate] = useState(''), [email, setEmail] = useState(''), [tips, setTips] = useState(false)
+  const [town, setTown] = useState(''), [state, setState] = useState(''), [guests, setGuests] = useState<number | null>(null), [picks, setPicks] = useState<Pick[]>([]), [money, setMoney] = useState<number | null>(null), [date, setDate] = useState(''), [email, setEmail] = useState('')
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [job, setJob] = useState<{ id: string; total: number } | null>(null), started = useRef(false)
   const begin = () => { if (!started.current) { started.current = true; track('report_start') } }
   const stop = (m: string, field: string) => { setErr(m); document.querySelector<HTMLElement>(`#intake ${field}`)?.focus() }
@@ -60,7 +61,7 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
     if (!/^\S+@\S+\.\S{2,}$/.test(email.trim())) return stop('Enter the email address for your budget.', '#email')
     setBusy(true)
     try {
-      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, marketing: tips })
+      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, notice: NOTICE_VERSION })
       track('report_complete'); trackFreeBudget()
       if (!loadDraft()) saveDraft({ ...newDraft({ guests, budgetCents: money ? Math.round(money) * 100 : null }), date })
       setJob(r)
@@ -78,7 +79,7 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
     <div className="field"><label htmlFor="email">Where should we send it?</label><input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setErr('') }} /></div>
     <p className="err" role="alert" style={{ margin: err ? '0 0 12px' : 0 }}>{err}</p>
     {ready && !me.budgetsOpen ? <p className="note">Budgets are not open right now. Please check back soon.</p> : <button id="build" className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Sending…' : CTA}</button>}
-    <label className="tick tips"><input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />Email me wedding planning tips and offers from Howard Wedding Rentals.</label></form>
+    <p className="hint" style={{ margin: '12px 0 0' }}>{NOTICE} <Link to="/privacy">Privacy</Link></p></form>
 }
 
 export default function Cost() {
@@ -91,7 +92,7 @@ export default function Cost() {
       <div className="row"><a className="btn up" href="#intake">Get my free budget</a><Dialog label="See an example" title="A real example">{(close) => <><Example /><div className="row"><button className="btn" onClick={() => { close(); setTimeout(() => document.querySelector<HTMLInputElement>('#town')?.focus(), 50) }}>Get my free budget</button></div></>}</Dialog></div>
     </div>}<Intake onDone={setDone} /></div></section>
     <section><div className="wrap cols e"><div><h2>Prices from vendors near you</h2><p>We look for up to five vendors for each thing you pick, then read the prices on their own websites. National averages never go into your budget.</p><p>Your email has the budget first, then every vendor we used, with a phone number, website and posted price when we find them.</p></div><div className="sheet"><Example /></div></div></section>
-    <section className="band"><div className="wrap cols e"><div><h2>How the numbers work</h2><p>We average the prices vendors post for each thing you need. The low end is $1,000 under that average and the high end is $1,000 over it. The low end never goes below the cheapest price we found.</p><p>It is an approximate budget, not a quote. If nobody nearby posts a price, we say so and leave it out.</p></div><div><h2>Your privacy</h2><p>We use your answers to build your budget and email it. We erase the request after 30 days, or move it into your planner if you buy one. We only send planning tips if you tick the box.</p></div></div></section>
+    <section className="band"><div className="wrap cols e"><div><h2>How the numbers work</h2><p>We average the prices vendors post for each thing you need. The low end is $1,000 under that average and the high end is $1,000 over it. The low end never goes below the cheapest price we found.</p><p>It is an approximate budget, not a quote. If nobody nearby posts a price, we say so and leave it out.</p></div><div><h2>Your privacy</h2><p>We use your answers to build your budget and email it. We erase the request after 30 days, or move it into your planner if you buy one. We also send planning tips and offers. Every one has an unsubscribe link.</p></div></div></section>
     <Faq items={[['How long does it take?', 'Usually a few minutes. You can close the page once you have asked, and the budget comes by email.'], ['We are not sure about our guest count.', 'Use your best guess. It mostly changes the catering price. You can ask again with a new number.'], ['Can I book at these prices?', 'Ask each vendor first. Many post a starting price, and tax, tips and travel are often extra.'], ['Do vendors pay to be listed?', 'No.'], ['Is this only for Howard Wedding Rentals customers?', 'No. Use it for a wedding in any US state.']]} />
     <Closing bg="bride" title={<>Know the number <em>before you call</em></>} text="Your town and a rough guest count are enough to start."><a className="btn" href="#intake">Get my free budget</a></Closing>
   </Shell>

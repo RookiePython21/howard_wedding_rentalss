@@ -1,7 +1,7 @@
 // The town budget email: the range first, then the vendors and posted prices behind it.
 import { budgetRow, budgetTotal, dollars, PICK_LABEL, span, summarize, vendorCost, verdict, type BudgetResult, type Pick, type Vendor } from '../../src/plan/budget.js'
 
-export type BudgetMail = BudgetResult & { /** Opens the couple's own numbers from any device. */ token?: string }
+export type BudgetMail = BudgetResult & { /** Opens the couple's own numbers from any device. */ token?: string; /** Set when this email also starts the planning tips. */ unsubscribe?: string; address?: string }
 const INK = '#2c1f0e', WINE = '#7d5a1f', GOLD = '#c9a96e', SOFT = '#6b5744', SERIF = "'Playfair Display',Georgia,'Times New Roman',serif", SANS = 'Raleway,Arial,Helvetica,sans-serif'
 const e = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const a = (u: string, t: string) => `<a href="${e(u)}" style="color:${WINE};font-weight:bold;text-decoration:underline;white-space:nowrap">${t}</a>`
@@ -26,11 +26,13 @@ export function budgetEmail(p: BudgetMail, origin: string, support: string): { s
   const subject = any ? `Your ${p.town} wedding budget: ${span(total)}` : `Your ${p.town} wedding vendor list`
   const foot = `We found these vendors with an AI search and checked them against each vendor's own site. No one paid to be on this list, and we have not worked with every vendor here, so read reviews and ask for a contract. See something wrong? Reply and we will fix it.`
 
+  const tips = p.unsubscribe ? 'We’ll also send a few planning tips and offers.' : ''
+
   const text = [
     any ? `Your approximate wedding budget near ${p.town}, ${p.state}, for ${p.guests} guests: ${span(total)}` : `We found vendors near ${p.town}, ${p.state}, but none of them post prices online. Use the message below to ask.`,
     ...(versus ? [versus] : []), ...(partial ? [partial] : []), rows.map((r) => `${r.label}: ${r.range ? `${span(r.range)}. ${basis(r)}` : none(r)}`).join('\n'), ...(any ? [how] : []), caution,
     ...rows.filter((r) => r.vendors?.length).map((r) => `${r.label.toUpperCase()}\n\n${r.vendors!.map((v) => [`${v.name}, ${v.town}, ${v.state}`, v.price ?? 'No price on their site', each(v), v.covers, v.phone && tel(v.phone), v.website].filter(Boolean).join('\n')).join('\n\n')}`),
-    `Need a price? Copy this:\n${ask}`, `${title.join(' ')}\n${offer}\n${next}`, foot, `Questions? Reply or write to ${support}.\nHoward Wedding Rentals`,
+    `Need a price? Copy this:\n${ask}`, `${title.join(' ')}\n${offer}\n${next}`, foot, `Questions? Reply or write to ${support}.\nHoward Wedding Rentals`, ...(tips ? [`${tips}\nUnsubscribe: ${p.unsubscribe}\nHoward Wedding Rentals, ${p.address}`] : []),
   ].join('\n\n')
 
   const card = (v: Vendor) => `<tr><td style="padding:0 0 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eadfca;border-top:3px solid ${GOLD}">
@@ -51,7 +53,7 @@ export function budgetEmail(p: BudgetMail, origin: string, support: string): { s
 ${rows.filter((r) => r.vendors?.length).map((r) => head(r.label, r.range ? `Budget ${span(r.range)}. ${basis(r)}.` : `${none(r)}.`, PIC[r.category]) + r.vendors!.map(card).join('')).join('')}
 <tr><td style="padding:22px 0 0"><div style="background:#faf7ef;border-left:3px solid ${GOLD};padding:20px;font:15px/23px ${SANS};color:${INK}"><strong style="font:bold 19px/25px ${SERIF}">Need a price? Copy this</strong><br>${e(ask)}</div></td></tr></table></td></tr>
 <tr><td bgcolor="${INK}" style="padding:30px 28px;border-top:3px solid ${GOLD}"><div style="font:normal 26px/32px ${SERIF};color:#ffffff">${title[0]} <em style="color:#e6cb95">${title[1]}</em></div><div style="font:16px/25px ${SANS};color:#e9e2d6;padding:10px 0 18px">${e(offer)} $27, one time.</div><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${GOLD}" style="border-radius:3px"><a href="${e(next)}" style="display:inline-block;padding:15px 28px;font:bold 16px/20px ${SANS};color:${INK};text-decoration:none">See my wedding plan</a></td></tr></table></td></tr>
-<tr><td style="padding:24px 28px 30px;font:13px/20px ${SANS};color:${SOFT}">${e(foot)}<br><br>Questions? Reply or write to ${e(support)}.<br>Howard Wedding Rentals</td></tr>
+<tr><td style="padding:24px 28px 30px;font:13px/20px ${SANS};color:${SOFT}">${e(foot)}<br><br>Questions? Reply or write to ${e(support)}.<br>Howard Wedding Rentals${tips ? `<br><br>${tips} <a href="${e(p.unsubscribe!)}" style="color:${WINE}">Unsubscribe</a><br>${e(p.address ?? '')}` : ''}</td></tr>
 </table></td></tr></table></body></html>`
   return { subject, text, html }
 }

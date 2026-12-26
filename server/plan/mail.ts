@@ -5,9 +5,9 @@ import { budgetEmail, type BudgetMail } from './budgetmail.js'
 import { longDate } from '../../src/plan/workspace.js'
 import { hasPlan, TIERS, usd, type Tier } from '../../src/plan/catalog.js'
 
-export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'late' | 'reminder' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
-const COMMERCIAL: Template[] = ['free_1', 'free_2', 'free_3', 'kit_1', 'planner_1', 'abandoned']
-interface Mail { subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
+export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'late' | 'reminder' | 'erase' | 't1' | 't2' | 't3' | 'r1' | 'a1'
+const COMMERCIAL: Template[] = ['t1', 't2', 't3', 'r1', 'a1']
+interface Mail { subject: string; /** The grey line beside the subject in an inbox. */ preview?: string; /** Words on the button for the last link. */ cta?: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
 
 export async function enqueue(q: Q, m: { dedupe: string; template: Template; to: string; customerId?: string | null; orderId?: string | null; payload?: object }) {
   const r = await q.query(
@@ -20,29 +20,42 @@ export async function enqueue(q: Q, m: { dedupe: string; template: Template; to:
 export function render(template: Template, p: Row, c: Config): Mail {
   const link = (path: string) => `${c.origin}${path}`
   const help = `\n\nNeed help? Reply to this email or write to ${c.supportEmail}.\nHoward Wedding Rentals`
-  const foot = `\n\nYou asked for planning tips and offers from Howard Wedding Rentals.\nUnsubscribe: ${link(`/api/plan/unsubscribe?t=${p.unsubscribe}`)}\nHoward Wedding Rentals, ${c.postalAddress}`
+  const promo = (step: string, see: string) => link(`/plan/budget-planner?see=${see}&utm_source=hwr&utm_medium=email&utm_campaign=planner&utm_content=${step}`)
+  const foot = `\n\nThe Howard Wedding Rentals team\n\nYou're getting planning tips and offers because you asked us for a free wedding budget.\nUnsubscribe: ${link(`/api/plan/unsubscribe?t=${p.unsubscribe}`)}\nHoward Wedding Rentals, ${c.postalAddress}`
   switch (template) {
     case 'receipt': {
       const t = TIERS[p.tier as Tier]
-      return { subject: `Your ${t.name} is ready`, text: `Thank you. ${p.tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'}.\n\nOpen ${p.tier === 'budget' ? 'it' : 'them'} in the browser you bought with:\n${link(p.tier === 'budget' ? '/plan/my-plan' : `/plan/order?order=${p.orderId}`)}${p.tier === 'budget' ? `\n\nThe Venue & Budget Kit files are here:\n${link(`/plan/order?order=${p.orderId}`)}` : hasPlan(p.tier) ? `\n\nYour online budget and vendor planner is included:\n${link('/plan/my-plan')}` : ''}\n\nOn another device, enter this email address here and we will send you a sign-in link:\n${link('/plan/access')}\n\nReceipt\n${t.name}: ${usd(p.subtotalCents)}${p.taxCents ? `\nTax: ${usd(p.taxCents)}` : ''}\nPaid: ${usd(p.paidCents)}\nOrder: ${p.orderId}\n\nOne payment. No subscription.${help}` }
+      return { subject: `Your ${t.name} is ready`, text: `Thank you. ${p.tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'}.\n\nOpen ${p.tier === 'budget' ? 'it' : 'them'} in the browser you bought with:\n${link(p.tier === 'budget' ? '/plan/my-plan' : `/plan/order?order=${p.orderId}`)}${p.tier === 'budget' ? `\n\nThe Venue & Budget Kit files are here:\n${link(`/plan/order?order=${p.orderId}`)}` : hasPlan(p.tier) ? `\n\nYour online budget and vendor planner is included:\n${link('/plan/my-plan')}` : ''}${hasPlan(p.tier) ? '\n\nStart with one vendor. Record the quoted total and mark any fees you still need to confirm.' : ''}\n\nOn another device, enter this email address here and we will send you a sign-in link:\n${link('/plan/access')}\n\nReceipt\n${t.name}: ${usd(p.subtotalCents)}${p.taxCents ? `\nTax: ${usd(p.taxCents)}` : ''}\nPaid: ${usd(p.paidCents)}\nOrder: ${p.orderId}\n\nOne payment. No subscription.${help}` }
     }
     case 'restore': return { subject: 'Your sign-in link', text: `Use this link to open your files. It works once and expires in 30 minutes.\n\n${link(`/plan/access#token=${p.token}`)}\n\nIf you did not ask for this, you can ignore it.${help}` }
     case 'report': return { subject: 'Your wedding budget report', text: `Your two-page report is attached. Every amount in it is one you entered.\n\nEdit it any time:\n${link('/plan/results')}\n\nWe only used this address to send the report.${help}`, attachments: [{ filename: 'Wedding-Budget-Report.pdf', content: p.pdf }] }
     case 'reminder': return { subject: `Payment due ${longDate(p.due)}: ${p.vendor}`, text: `A payment in your wedding plan is coming up.\n\n${p.vendor}, ${p.label}\n${usd(p.cents)} due ${longDate(p.due)}\n\nThis is the amount and date in your plan. Check it against your contract before you pay.\n\nOpen your plan and mark it paid:\n${link('/plan/my-plan#payments')}\n\nYou switched on payment reminders. Turn them off on the Payments tab.${help}` }
     case 'late': return { subject: `Late wedding budget: ${p.town}, ${p.state}`, text: `A couple asked for a free budget and does not have it yet.\n\nTown: ${p.town}, ${p.state}\nAsked: ${p.asked}\nRequest: ${p.id}\nProblem: ${p.mail ? `the email is ${p.mail}` : 'the vendor search has not finished'}\n\nThe shop keeps trying. You get one message per request.` }
-    case 'budget': return budgetEmail(p as BudgetMail, c.origin, c.supportEmail)
-    case 'free_1': return { subject: 'Does the venue price include the chairs?', text: `Before you compare two venues, ask what is inside each price: setup, teardown, chairs, and any food or bar minimum.\n\nHere is a message you can copy:\n"Could you quote ${p.guests ?? 120} guests with chairs, setup and cleanup included? Please separate required fees from refundable deposits."\n\nCompare two sample venues: ${link('/plan/venues')}${foot}` }
-    case 'free_2': return { subject: 'How a $4,000 venue became $5,400', text: `In our example, Venue A costs $4,000. Chairs, setup and cleaning add $1,400, so it comes to $5,400.\n\nVenue B costs $5,100 with all three included. On the same terms, it is $300 less.\n\nThe Venue & Budget Kit does this for up to five real quotes. $9, one time: ${link('/plan/venues')}${foot}` }
-    case 'free_3': return { subject: 'What changes if 20 more people come?', text: `At $75 a plate, 20 more dinners adds $1,500 before fees and taxes.\n\nThe exception is a food minimum. If you were already paying up to the minimum, those extra dinners may add nothing.\n\nSee how the planner tracks it: ${link('/plan/planner')}${foot}` }
-    case 'kit_1': return { subject: 'Your first deposit belongs in two places', text: `When you sign with a venue, write down two numbers. The signed amount goes in your budget. The deposit goes in your payment list.\n\nKeep them apart and a $5,100 venue with $1,000 paid shows $4,100 left, not a cheaper venue.\n\nThe planner keeps both, and carries your venue comparison forward. Upgrade for $40: ${link('/plan/planner')}${foot}` }
-    case 'planner_1': return { subject: 'Who takes the cards home?', text: `Pick three things before the day: the item, the person, and where it goes.\n\nCards: who holds the box, and whose car?\nGifts: who loads them, and where do they stay?\nAttire: who takes it back, and by when?\n\nThe handoff pack turns this into a short brief for each helper. $20 more: ${link('/plan/handoff')}${foot}` }
-    case 'abandoned': return { subject: 'Need help opening the files?', text: `The workbooks open in Microsoft Excel. The PDFs open on any phone.\n\nIf a question stopped you, reply and we will answer it.\n\nPick up where you left off: ${link(p.returnPath ?? '/plan/venues')}${foot}` }
+    case 'budget': return budgetEmail({ ...(p as BudgetMail), ...(p.unsubscribe ? { unsubscribe: link(`/api/plan/unsubscribe?t=${p.unsubscribe}`), address: c.postalAddress } : {}) }, c.origin, c.supportEmail)
+    case 'erase': return { subject: `We erase your free budget on ${longDate(p.gone)}`, cta: 'Run a new free budget', text: `You asked us for a wedding budget near ${p.town}. We delete free budgets after 30 days, so our copy goes on ${longDate(p.gone)}.\n\nYour own copy is the email we sent on ${longDate(p.sent)}. If you're still using it, save or print that email.\n\nPrices change, so you can run a new one any time. It's free.\n\nRun a new free budget:\n${link('/plan/cost')}${help}` }
+    case 't1': {
+      const ten = p.perGuest ? usd(Math.round(p.perGuest * 1000)) : null
+      return { subject: `Planning for ${p.guests} guests? What would 10 more cost?`, preview: 'Check the catering minimum before you change the list.', cta: 'Try it with our guest list, $27', text: [
+        ...(p.existing ? [`You asked us for a wedding budget near ${p.town} a few days ago. Here's one thing to try with it.`] : []),
+        ten ? `The lowest per-guest catering price we found posted near ${p.town} was ${usd(Math.round(p.perGuest * 100))}. At that price, 10 more guests would add about ${ten}, before fees and tax.` : `Say dinner costs $50 a person. Ten more guests would add about $500, before fees and tax.`,
+        `There's one catch. Many caterers have a minimum. If you're still under it, those 10 guests could add nothing. If you're over it, you pay for every one.`,
+        `So before you add or cut names, ask your caterer: "What is your minimum, and what does each guest cost after that?"`,
+        `The Wedding Budget & Vendor Planner starts with the numbers you already have. Change the guest count and see what moves. It's $27, one time.`, `Try it with our guest list, $27:\n${promo('t1', 'guests')}`].join('\n\n') + foot }
+    }
+    case 't2': return p.venue
+      ? { subject: 'Which venue costs less, $2,500 or $3,000?', preview: 'Chairs and setup can flip the answer.', cta: 'Compare my vendors, $27', text: `Imagine two venues you love.\n\nVenue A charges $2,500. Chairs add $450 and setup adds $250. That makes $3,200.\n\nVenue B charges $3,000, with chairs and setup included.\n\nWith everything else equal, Venue B costs $200 less.\n\nBefore you choose, ask both venues to put what's included in writing. The planner then lines up the full totals side by side and flags anything you still need to ask. It's $27, one time.\n\nCompare my vendors, $27:\n${promo('t2', 'compare')}${foot}` }
+      : { subject: 'Which catering quote costs less?', preview: 'Staff and equipment can flip the answer.', cta: 'Compare my vendors, $27', text: `Imagine two caterers you love.\n\nCaterer A quotes $2,500. Staff add $450 and equipment adds $250. That makes $3,200.\n\nCaterer B quotes $3,000, with staff and equipment included.\n\nWith everything else equal, Caterer B costs $200 less.\n\nBefore you choose, ask both caterers to put what's included in writing. The planner then lines up the full totals side by side and flags anything you still need to ask. It's $27, one time.\n\nCompare my vendors, $27:\n${promo('t2', 'compare')}${foot}` }
+    case 't3': return { subject: 'Before you pay a wedding deposit', preview: 'Copy this question into your next vendor email.', cta: 'Get the messages and planner, $27', text: `Here's a question worth asking before you sign anything.\n\n"If we go an hour over our end time, what would you charge, and when does the clock start?"\n\nThen ask whether cleanup counts toward that time. You'll know how much room to leave at the end of the night.\n\nThe planner writes more messages like this from your own plan: full quotes, missing fees, a smaller package. It also keeps the answers beside your deposits and due dates. It's $27, one time.\n\nGet the messages and planner, $27:\n${promo('t3', 'messages')}${foot}` }
+    case 'r1': return { subject: 'Still deciding about the budget planner?', preview: "See what's included, or reply with a question.", cta: 'Go back to the planner', text: `You started to buy the Wedding Budget & Vendor Planner and stopped. That's fine. If you're still deciding, look at this part first.\n\nPut two vendor totals side by side, with delivery and setup counted in. The lower first price is not always the lower bill.\n\nIt's one payment of $27, with no subscription.${c.refundTerms ? ` ${c.refundTerms}` : ''}\n\nHave a question first? Reply to this email and we'll answer it.\n\nGo back to the planner:\n${promo('r1', 'compare')}${foot}` }
+    case 'a1': return { subject: 'Start with just one vendor', preview: 'You can leave fees open until you hear back.', cta: 'Add my first vendor', text: `Your planner is ready, and you don't need every quote to use it.\n\nPick one vendor you're considering. Enter the price you have and mark it as your estimate. Then flag one fee you still want to ask about.\n\nThat's enough to start. Come back when the vendor replies.\n\nAdd my first vendor:\n${link('/plan/my-plan#vendors')}\n\nOn a new phone or computer? Sign in with the email you used to buy:\n${link('/plan/access')}${foot}` }
   }
 }
 
 /** Sends queued mail. A row is claimed first, and the provider gets a stable idempotency key, so a
  *  crash or a second worker cannot send the same message twice. */
-export async function drainMail(db: Db, c: Config, limit = 20, only?: string): Promise<{ sent: number; failed: number; held: number }> {
+export type Check = (m: Row) => Promise<'send' | 'wait' | 'stop'>
+/** Sales emails need `check`. Without it they stay in the queue. */
+export async function drainMail(db: Db, c: Config, limit = 20, only?: string, check?: Check): Promise<{ sent: number; failed: number; held: number }> {
   const out = { sent: 0, failed: 0, held: 0 }
   if (!c.mailKey || !c.mailFrom) {
     out.held = Number((await db.query(`select count(*) n from plan_mail where status='queued'`)).rows[0].n)
@@ -50,18 +63,23 @@ export async function drainMail(db: Db, c: Config, limit = 20, only?: string): P
   }
   const claimed = await db.query(
     `update plan_mail set status='sending', attempts=attempts+1 where id in (
-       select id from plan_mail where status in ('queued','retry') and attempts<5 and ($2::text is null or dedupe=$2) order by id limit $1 for update skip locked) returning *`, [limit, only ?? null])
+       select id from plan_mail where status in ('queued','retry') and attempts<5 and ($2::text is null or dedupe=$2) and (not commercial or $3) order by id limit $1 for update skip locked) returning *`, [limit, only ?? null, !!check])
   for (const m of claimed.rows) {
+    if (m.commercial) {
+      const ok = await check!(m).catch(() => 'wait' as const)
+      if (ok !== 'send') { await db.query(`update plan_mail set status=$2, attempts=attempts-1, payload=case when $2='canceled' then null else payload end where id=$1`, [m.id, ok === 'stop' ? 'canceled' : 'queued']); continue }
+    }
     try {
-      const body = render(m.template, m.payload ?? {}, c)
+      const { preview, cta, ...body } = render(m.template, m.payload ?? {}, c)
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `plan-mail-${m.id}` },
-        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: body.html ?? mailHtml(body, c.origin),
+        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: body.html ?? mailHtml({ ...body, preview, cta }, c.origin),
           ...(m.commercial ? { headers: { 'List-Unsubscribe': `<${c.origin}/api/plan/unsubscribe?t=${m.payload.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }),
       })
       if (!r.ok) throw new Error(`mail provider returned ${r.status}`)
-      await db.query(`update plan_mail set status='sent', sent_at=now(), payload=null, last_error=null where id=$1`, [m.id])
+      const id = ((await r.json().catch(() => ({}))) as { id?: unknown }).id
+      await db.query(`update plan_mail set status='sent', sent_at=now(), payload=null, last_error=null, provider_id=$2 where id=$1`, [m.id, typeof id === 'string' ? id : null])
       out.sent++
     } catch (e) {
       await db.query(`update plan_mail set status=case when attempts>=5 then 'failed' else 'retry' end, last_error=$2 where id=$1`, [m.id, String((e as Error).message).slice(0, 200)])

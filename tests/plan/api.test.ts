@@ -4,7 +4,6 @@ import { setup } from './helpers.js'
 import { sign } from '../../server/plan/security.js'
 import { sampleDraft } from '../../src/plan/sample.js'
 import { reconcile } from '../../server/plan/orders.js'
-import { queueFollowups } from '../../server/plan/followups.js'
 import { render } from '../../server/plan/mail.js'
 
 test('$9, $40, $20: three payments, one buyer, $69, three fixed fees', async () => {
@@ -126,16 +125,6 @@ test('email report: honest when mail is off; on success the attachment is erased
     const m = (await s.db.query(`select status,payload from plan_mail`)).rows[0]; assert.equal(m.status, 'sent'); assert.equal(m.payload, null)
     await s.browser().call('POST', 'report-email', { email: 'a@x.com', draft: sampleDraft(), marketing: true }); assert.equal((await s.db.query(`select 1 from plan_consents`)).rows.length, 1)
   } finally { globalThis.fetch = f }
-})
-test('follow-ups: need consent, spaced, capped, stop on unsubscribe and for complete owners', async () => {
-  const s = await setup({ PLAN_FOLLOWUPS_ENABLED: 'yes', PLAN_POSTAL_ADDRESS: 'PO Box 1' }); const c = s.deps.config; const t0 = Date.now(); const at = (h: number) => new Date(t0 + h * 3600e3)
-  await s.db.query(`insert into plan_customers(id,email) values('c1','a@x.com'),('c2','b@x.com')`); await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,sent_at) values('r1','c1','report','a@x.com','sent',now()),('r2','c2','report','b@x.com','sent',now())`)
-  await s.db.query(`insert into plan_consents(customer_id,purpose,text_version) values('c1','marketing_email','v')`)
-  assert.equal(await queueFollowups(s.db, c, at(1)), 0); assert.equal(await queueFollowups(s.db, c, at(3)), 1); assert.equal(await queueFollowups(s.db, c, at(4)), 0); assert.equal(await queueFollowups(s.db, c, at(31)), 1)
-  const m = (await s.db.query(`select payload,customer_id from plan_mail where commercial`)).rows; assert.ok(m.every((x) => x.customer_id === 'c1')); assert.match(render('free_1', m[0].payload, c).text, /Unsubscribe[\s\S]*PO Box 1/)
-  const u = `unsubscribe?t=${m[0].payload.unsubscribe}`; await s.browser().call('GET', u); assert.equal((await s.db.query(`select 1 from plan_consents where withdrawn_at is null`)).rows.length, 1)
-  await s.browser().call('POST', u); assert.equal(await queueFollowups(s.db, c, at(61)), 0)
-  const off = await setup(); assert.equal(await queueFollowups(off.db, off.deps.config), 0)
 })
 test('missed webhook is reconciled', async () => {
   const s = await setup(); const r = await s.browser().buy('venue', 900); s.stripe.pay(r.body.url.split('/').pop(), 'z@x.com'); await s.db.query(`update plan_orders set created_at=now()-interval '1 hour'`)

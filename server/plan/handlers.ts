@@ -5,7 +5,9 @@ import type { Db, Q } from './db.js'
 import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, upsertCustomer, type StripeLike, type Viewer } from './orders.js'
 import { cleanAttribution, cleanEmail, newId, newToken, readCookie, safeEqual, safePath, setCookie, sha, sign, unsign } from './security.js'
 import { drainMail, enqueue } from './mail.js'
-import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, queueFollowups } from './followups.js'
+import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, maySend, queueEraseNotices, queueFollowups } from './followups.js'
+import { mailEvent, signedByResend } from './mailevents.js'
+import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import { adminPage, adminReport } from './admin.js'
 import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, type Tier } from '../../src/plan/catalog.js'
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
@@ -245,9 +247,13 @@ async function exchange(x: Ctx) {
   return next ? json({ ok: true, next }, 200, headers) : fail(400, 'link', 'This link was already used or has expired. Ask for a new one below.')
 }
 
-async function optIn(x: Ctx, customerId: string, session: string) {
-  await x.db.query(`insert into plan_consents(customer_id,purpose,text_version) select $1,$2,$3 where not exists(select 1 from plan_consents where customer_id=$1 and purpose=$2 and withdrawn_at is null)`, [customerId, CONSENT_PURPOSE, CONSENT_TEXT_VERSION])
-  await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [session])
+/** `notice` comes from the page that shows the line about tips and offers. `marketing` is the old tick box, still open in some browsers.
+ *  Someone who unsubscribed is not signed up again by asking for another budget. */
+async function optIn(x: Ctx, b: Record<string, unknown>, customerId: string, session: string) {
+  const seen = b.notice === NOTICE_VERSION
+  if (!seen && b.marketing !== true) return
+  const r = await x.db.query(`insert into plan_consents(customer_id,purpose,text_version) select $1,$2,$3 where not exists(select 1 from plan_consents where customer_id=$1 and purpose=$2 and ($4 or withdrawn_at is null)) returning id`, [customerId, CONSENT_PURPOSE, seen ? NOTICE_VERSION : CONSENT_TEXT_VERSION, seen])
+  if (r.rows.length) await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [session])
 }
 
 const budgetsOpen = (x: Ctx) => !!(x.findVendors && x.config.budgetDailyUsd > 0 && x.config.mailKey && x.config.mailFrom)
@@ -271,7 +277,7 @@ async function budget(x: Ctx) {
   if (await limited(x.db, 'budget-ip', ip(x.req), 4, 3600) || await limited(x.db, 'budget-email', email, 4, 86400)) return fail(429, 'slow_down', 'You have asked for a few budgets already. Please try again tomorrow.')
   const { v, headers } = await viewer(x, true)
   const customerId = await upsertCustomer(x.db, email), id = newId('bud')
-  if (b.marketing === true) await optIn(x, customerId, v!.hash)
+  await optIn(x, b, customerId, v!.hash)
   await x.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,budget_cents,wedding_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, customerId, v!.hash, town, b.state, guests, JSON.stringify(categories), money === null ? null : money * 100, date || null])
   await x.db.query(`update plan_sessions set budget_id=$2 where id_hash=$1`, [v!.hash, id])
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])
@@ -335,7 +341,7 @@ async function report(x: Ctx) {
   const { v, headers } = await viewer(x, true)
   const pdf = Buffer.from(await x.reportPdf(draft)).toString('base64')
   const customerId = await upsertCustomer(x.db, email)
-  if (b.marketing === true) await optIn(x, customerId, v!.hash)
+  await optIn(x, b, customerId, v!.hash)
   const dedupe = `report:${newId('r')}`
   await enqueue(x.db, { dedupe, template: 'report', to: email, customerId, payload: { pdf } }) // attachment is erased once sent
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_email',$1)`, [v!.hash])
@@ -351,13 +357,20 @@ async function event(x: Ctx) {
   if (await limited(x.db, 'event', ip(x.req), 200, 3600)) return json({ ok: true, recorded: false })
   const { v, headers } = await viewer(x, true)
   const a = cleanAttribution(b.attribution)
-  if (Object.keys(a).length && JSON.stringify(a) !== JSON.stringify(v!.attribution)) await x.db.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(a)])
+  const ours = a.utm_medium === 'email' && !!v!.attribution?.utm_source // the ad that first brought them keeps the credit
+  if (Object.keys(a).length && !ours && JSON.stringify(a) !== JSON.stringify(v!.attribution)) await x.db.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(a)])
   const click = a
   const variant = typeof b.variant === 'string' ? b.variant.replace(/[^\w:-]/g, '').slice(0, 40) : null
   await x.db.query(`insert into plan_events(name,session_hash,sku,route,creative,variant,attribution) values($1,$2,$3,$4,$5,$6,$7)`, [b.name, v!.hash, isTier(b.sku) ? b.sku : null, safePath(b.route, '/plan'), click.utm_content ?? null, variant, JSON.stringify(click)])
   return json({ ok: true, recorded: true }, 200, headers)
 }
 
+async function mailHook(x: Ctx) {
+  const raw = await x.req.text()
+  if (raw.length > 50_000 || !signedByResend(raw, x.req.headers, x.config.mailWebhookSecret)) return fail(400, 'signature', 'Not allowed')
+  await mailEvent(x.db, x.config, JSON.parse(raw))
+  return json({ ok: true })
+}
 async function unsubscribe(x: Ctx) {
   const t = unsign<{ k: string; c: string; exp: number }>(x.url.searchParams.get('t') ?? '', x.config.signingSecret)
   const page = (msg: string, status = 200) => new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Email preferences</title><body style="font:17px/1.5 sans-serif;max-width:32rem;margin:15vh auto;padding:0 20px">${msg}</body></html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
@@ -382,11 +395,11 @@ async function cron(x: Ctx) {
   const reconciled = await reconcile(x.db, x.stripe, x.config)
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const reminders = await queueReminders(x.db)
-  const queued = await queueFollowups(x.db, x.config)
+  const queued = await queueFollowups(x.db, x.config) + await queueEraseNotices(x.db, x.config)
   const late = await alertLate(x)
-  const mail = await drainMail(x.db, x.config)
+  const mail = await drainMail(x.db, x.config, 20, undefined, (m) => maySend(x.db, x.config, m))
   for (const id of await budgetUpkeep(x)) startBudget(x, id)
-  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
+  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
   return json({ reconciled, reminders, queued, late, mail })
@@ -404,7 +417,7 @@ async function admin(x: Ctx) {
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
   GET: { me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
-  POST: { budget, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
+  POST: { budget, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)
@@ -413,7 +426,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!fn) return fail(404, 'not_found', 'Not found')
   // Browsers send Origin on cross-site posts; Stripe and one-click unsubscribe do not need this check.
   const from = req.headers.get('origin')
-  if (req.method === 'POST' && !['webhook', 'unsubscribe'].includes(name) && from && from !== url.origin && from !== deps.config.origin) return fail(403, 'origin', 'Not allowed')
+  if (req.method === 'POST' && !['webhook', 'unsubscribe', 'mail-events'].includes(name) && from && from !== url.origin && from !== deps.config.origin) return fail(403, 'origin', 'Not allowed')
   try { return await fn({ ...deps, req, url }) } catch (e) {
     if (e instanceof SyntaxError || e instanceof RangeError) return fail(400, 'bad_request', 'We could not read that request.')
     console.error('plan api error', name, (e as Error).message?.slice(0, 200))

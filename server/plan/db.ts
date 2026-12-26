@@ -77,6 +77,12 @@ alter table plan_budgets add column if not exists budget_cents bigint;
 alter table plan_budgets add column if not exists wedding_date text;
 alter table plan_budgets add column if not exists result jsonb;
 alter table plan_sessions add column if not exists budget_id text;
+alter table plan_mail add column if not exists provider_id text;
+alter table plan_mail add column if not exists delivery text;
+create index if not exists plan_mail_provider on plan_mail(provider_id);
+create table if not exists plan_enrollments(
+  customer_id text primary key references plan_customers(id), source text not null, started_at timestamptz not null);
+create table if not exists plan_suppressed(email text primary key, reason text not null, created_at timestamptz not null default now());
 create table if not exists plan_workspaces(
   order_id text primary key references plan_orders(id), data jsonb not null, rev int not null default 1,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now());

@@ -5,6 +5,8 @@ import type { Db, Q } from './db.js'
 import { drainMail, enqueue } from './mail.js'
 import type { FindVendors } from './vendors.js'
 import { budgetToken } from './workspaces.js'
+import { sign } from './security.js'
+import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
 export interface BudgetDeps {
@@ -78,8 +80,8 @@ async function finish(d: BudgetDeps, town: string, state: string) {
       const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)?.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
       const result: BudgetResult = { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) }
       await q.query(`update plan_budgets set status='sent', sent_at=now(), result=$2 where id=$1`, [id, JSON.stringify(result)])
-      const key = `budget:${id}`
-      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, id) } })
+      const key = `budget:${id}`, tips = (await q.query(`select 1 from plan_consents where customer_id=$1 and withdrawn_at is null and text_version=$2`, [b.customer_id, NOTICE_VERSION])).rows.length > 0
+      await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
       return key
     })
     if (dedupe) await drainMail(d.db, d.config, 1, dedupe)

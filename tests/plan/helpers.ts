@@ -46,7 +46,7 @@ export class FakeStripe {
 let shared: Promise<Db> | null = null
 async function cleanDb() { // one engine per process, emptied between tests
   const db = await (shared ??= pgliteDb())
-  await db.query('truncate plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads, plan_town_lists, plan_budgets, plan_ai_spend cascade')
+  await db.query('truncate plan_enrollments, plan_suppressed, plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads, plan_town_lists, plan_budgets, plan_ai_spend cascade')
   return db
 }
 export async function setup(env: Record<string, string> = {}) {

@@ -17,6 +17,7 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     refundTerms: env.PLAN_REFUND_TERMS ?? '',
     mailKey: env.PLAN_RESEND_API_KEY ?? '',
     mailFrom: env.PLAN_MAIL_FROM ?? '',
+    mailWebhookSecret: env.PLAN_RESEND_WEBHOOK_SECRET ?? '',
     postalAddress: env.PLAN_POSTAL_ADDRESS ?? '',
     supportEmail: env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
     // Where the shop writes when a couple's free budget is late.

@@ -1,0 +1,108 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { setup } from './helpers.js'
+import { goodHour, maySend, queueEraseNotices, queueFollowups } from '../../server/plan/followups.js'
+import { drainMail, render } from '../../server/plan/mail.js'
+import { mailHtml } from '../../server/plan/mailhtml.js'
+import { NOTICE_VERSION } from '../../src/plan/notice.js'
+import { newWorkspace } from '../../src/plan/workspace.js'
+
+const T0 = Date.parse('2027-01-11T16:00:00Z') // Monday, 10 am Central
+const at = (h: number) => new Date(T0 + h * 3600e3)
+const vendor = (low: number | null, unit = 'per_guest') => ({ name: 'V', town: 'T', state: 'KY', website: 'https://v.test', phone: null, price: null, covers: null, pricePage: null, low, high: null, unit })
+async function shop(env: Record<string, string> = {}) {
+  const s = await setup({ PLAN_FOLLOWUPS_ENABLED: 'yes', PLAN_POSTAL_ADDRESS: 'PO Box 1', PLAN_RESEND_API_KEY: 'k', PLAN_MAIL_FROM: 'HWR <a@b.c>', ...env }), c = s.deps.config, mails: any[] = [], f = globalThis.fetch
+  globalThis.fetch = (async (_: any, i: any) => { mails.push(JSON.parse(i.body)); return new Response(JSON.stringify({ id: `m${mails.length}` })) }) as any
+  const person = async (id: string, o: { consent?: string | null; state?: string; cats?: string[]; date?: string; vendors?: any[] } = {}) => {
+    await s.db.query(`insert into plan_customers(id,email) values($1,$2)`, [id, `${id}@x.com`]); await s.db.query(`insert into plan_sessions(id_hash) values($1)`, [`s-${id}`])
+    const cats = o.cats ?? ['venues', 'caterers'], state = o.state ?? 'TN'
+    await s.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,status,created_at,sent_at,wedding_date,result) values($1,$2,$3,'Cookeville',$4,120,$5,'sent',$6,$6,$7,$8)`, [`b-${id}`, id, `s-${id}`, state, JSON.stringify(cats), at(0), o.date ?? null, JSON.stringify({ town: 'Cookeville', state, guests: 120, checkedOn: '2027-01-11', rows: cats.map((category) => ({ category, vendors: category === 'caterers' ? (o.vendors ?? [vendor(24), vendor(18.5), vendor(2000, 'flat')]) : [] })) })])
+    if (o.consent !== null) await s.db.query(`insert into plan_consents(customer_id,purpose,text_version,granted_at) values($1,'marketing_email',$2,$3)`, [id, o.consent ?? NOTICE_VERSION, at(0)])
+  }
+  const order = (id: string, who: string, status: string, h: number, o: any = {}) => s.db.query(`insert into plan_orders(id,customer_id,session_hash,idempotency_key,target,currency,subtotal_cents,status,return_path,created_at,paid_at,refunded_cents) values($1,$2,$3,$1,'budget','usd',2700,$4,'/plan/budget-planner',$5,$6,$7)`, [id, status === 'paid' ? who : null, `s-${who}`, status, at(h), status === 'paid' ? at(h) : null, o.refunded ?? 0])
+  const own = async (id: string, who: string, h: number) => { await order(id, who, 'paid', h); await s.db.query(`insert into plan_entitlements(order_id,customer_id,tier,status) values($1,$2,'budget','active')`, [id, who]) }
+  /** One scheduled run at hour h: queue, then the last check, then send. */
+  const run = async (h: number) => { const n = mails.length; await queueFollowups(s.db, c, at(h)); await s.db.query(`update plan_mail set created_at=$1 where status='queued' and commercial and created_at > $1::timestamptz + interval '1 minute' or (commercial and status='queued' and created_at < '2027-01-01')`, [at(h)]); await drainMail(s.db, c, 20, undefined, (m) => maySend(s.db, c, m, at(h))); await s.db.query(`update plan_mail set sent_at=$1 where status='sent' and sent_at < '2027-01-01'`, [at(h)]); return mails.slice(n) }
+  return { ...s, c, mails, person, order, own, run, end: () => { globalThis.fetch = f } }
+}
+const subjects = (m: any[]) => m.map((x) => x.subject)
+
+test('three emails in order, once each, with the couple’s own numbers', async () => {
+  const s = await shop(); try {
+    await s.person('a'); assert.equal((await s.run(3)).length, 0)
+    const [t1] = await s.run(4); assert.equal(t1.subject, 'Planning for 120 guests? What would 10 more cost?'); assert.match(t1.text, /near Cookeville was \$18\.50\..*about \$185,/); assert.doesNotMatch(t1.text, /a few days ago/)
+    assert.equal((await s.run(5)).length, 0); assert.deepEqual(subjects(await s.run(48)), ['Which venue costs less, $2,500 or $3,000?']); assert.deepEqual(subjects(await s.run(96)), ['Before you pay a wedding deposit'])
+    for (const h of [97, 120, 240, 500]) assert.equal((await s.run(h)).length, 0)
+    for (const m of s.mails) { assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.match(m.html, /PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']); assert.equal(m.preview, undefined); assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/) }
+  } finally { s.end() }
+})
+test('no per-guest price near them: a labeled example. No venue asked for: the catering version', async () => {
+  const s = await shop(); try { await s.person('a', { cats: ['caterers'], vendors: [vendor(2000, 'flat')] }); assert.match((await s.run(4))[0].text, /Say dinner costs \$50/); assert.deepEqual(subjects(await s.run(48)), ['Which catering quote costs less?']) } finally { s.end() }
+})
+test('only people who agreed; the ones from before join only when enrolled by hand', async () => {
+  const s = await shop(); try {
+    await s.person('no', { consent: null }); await s.person('old', { consent: '2026-12-22: old words' }); await s.person('new'); assert.deepEqual((await s.run(4)).map((m) => m.to[0]), ['new@x.com'])
+    await s.db.query(`insert into plan_enrollments values('old','existing',$1)`, [at(4)]); const [m] = await s.run(8); assert.deepEqual(m.to, ['old@x.com']); assert.match(m.text, /You asked us for a wedding budget near Cookeville a few days ago/)
+  } finally { s.end() }
+})
+test('sending hours follow the wedding state', async () => {
+  assert.equal(goodHour('NY', new Date('2027-01-11T14:00:00Z')), true); assert.equal(goodHour('CA', new Date('2027-01-11T16:59:00Z')), false); assert.equal(goodHour('CA', new Date('2027-01-11T17:00:00Z')), true); assert.equal(goodHour('NY', new Date('2027-01-12T00:00:00Z')), false); assert.equal(goodHour(null, new Date('2027-01-11T15:00:00Z')), true); assert.equal(goodHour('KY', new Date('2027-01-11T05:00:00Z')), false)
+  const s = await shop(); try { await s.person('ny', { state: 'NY' }); assert.equal((await s.run(9)).length, 0); assert.equal((await s.run(23)).length, 1) } finally { s.end() } // 8 pm, then 10 am in New York
+})
+test('a purchase, unsubscribe or stop just before sending cancels a queued email', async () => {
+  for (const what of ['buy', 'unsubscribe', 'suppress', 'off'] as const) {
+    const s = await shop(); try {
+      await s.person('a'); await queueFollowups(s.db, s.c, at(4)); await s.db.query(`update plan_mail set created_at=$1`, [at(4)]); const m = (await s.db.query(`select * from plan_mail`)).rows[0]
+      if (what === 'buy') await s.own('o1', 'a', 4); if (what === 'suppress') await s.db.query(`insert into plan_suppressed values('a@x.com','complained')`)
+      if (what === 'unsubscribe') { const u = `unsubscribe?t=${m.payload.unsubscribe}`; await s.browser().call('GET', u); assert.equal((await s.db.query(`select status from plan_mail`)).rows[0].status, 'queued'); await s.browser().call('POST', u) }
+      const c = what === 'off' ? { ...s.c, followupsEnabled: false } : s.c
+      await drainMail(s.db, c, 20, undefined, (x) => maySend(s.db, c, x, at(4))); assert.equal(s.mails.length, 0, what); assert.equal((await s.db.query(`select status from plan_mail`)).rows[0].status, what === 'off' ? 'queued' : 'canceled', what)
+      await drainMail(s.db, s.c); assert.equal(s.mails.length, 0) // never without the check
+    } finally { s.end() }
+  }
+})
+test('stopped checkout: found through the browser, one email after a day, then the series carries on', async () => {
+  const s = await shop(); try {
+    await s.person('a'); await s.order('o1', 'a', 'expired', 1); assert.equal((await s.run(4)).length, 0); assert.equal((await s.run(24)).length, 0)
+    const [r] = await s.run(25); assert.equal(r.subject, 'Still deciding about the budget planner?'); assert.equal((await s.run(50)).length, 0); assert.deepEqual(subjects(await s.run(74)), ['Planning for 120 guests? What would 10 more cost?'])
+  } finally { s.end() }
+})
+test('buyers get no offers: one nudge if the planner is unused, nothing if it is, nothing after a refund', async () => {
+  const s = await shop(); try {
+    for (const id of ['idle', 'busy', 'back']) await s.person(id)
+    await s.own('o1', 'idle', 0); await s.own('o2', 'busy', 0); await s.order('o3', 'back', 'refunded', 0, { refunded: 2700 })
+    const w = newWorkspace({ today: '2027-01-11' }); await s.db.query(`insert into plan_workspaces(order_id,data) values('o1',$1),('o2',$2)`, [JSON.stringify(w), JSON.stringify({ ...w, tasks: [{ id: 'x1', label: 'Call venue', due: '', done: false }] })])
+    assert.equal((await s.run(24)).length, 0); const got = await s.run(48); assert.deepEqual(got.map((m) => [m.to[0], m.subject]), [['idle@x.com', 'Start with just one vendor']]); assert.equal((await s.run(120)).length, 0)
+  } finally { s.end() }
+})
+test('a past wedding date or an old sign-up gets nothing', async () => {
+  const s = await shop(); try { await s.person('past', { date: '2027-01-01' }); assert.equal((await s.run(4)).length, 0); await s.person('late'); assert.equal((await s.run(241)).length, 0) } finally { s.end() }
+})
+test('the page: the notice signs people up, unsubscribed people stay off, the budget email says so', async () => {
+  const s = await shop({ PLAN_BUDGET_DAILY_USD: '50' }); s.deps.findVendors = async () => [vendor(20)] as any
+  const ask = (email: string, x: object = {}) => s.browser().call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, categories: ['caterers'], email, ...x }), consents = async (e: string) => (await s.db.query(`select k.* from plan_consents k join plan_customers c on c.id=k.customer_id where email=$1`, [e])).rows
+  try {
+    await ask('n@x.com', { notice: NOTICE_VERSION }); await ask('cached@x.com'); await ask('wrong@x.com', { notice: 'something' }); await s.settled(); assert.equal((await consents('n@x.com')).length, 1); assert.equal((await consents('cached@x.com')).length + (await consents('wrong@x.com')).length, 0)
+    const m = s.mails.find((x) => x.to[0] === 'n@x.com'); assert.match(m.text, /planning tips and offers\.\nUnsubscribe: https/); assert.match(m.html, /Unsubscribe<\/a>/); assert.doesNotMatch(s.mails.find((x) => x.to[0] === 'cached@x.com').text, /Unsubscribe/)
+    await s.browser().call('POST', `unsubscribe?t=${/unsubscribe\?t=(\S+)/.exec(m.text)![1]}`); await ask('n@x.com', { notice: NOTICE_VERSION }); await s.settled(); assert.equal((await consents('n@x.com')).filter((k) => !k.withdrawn_at).length, 0)
+  } finally { s.end() }
+})
+test('bounces and complaints: signature checked, sales emails stop, the owner hears about a bounced budget', async () => {
+  const key = Buffer.from('k'.repeat(24)).toString('base64'), s = await shop({ PLAN_RESEND_WEBHOOK_SECRET: `whsec_${key}`, PLAN_ALERT_EMAIL: 'owner@x.com' }); try {
+    await s.person('a'); await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,provider_id) values('budget:b-a','a','budget','a@x.com','sent','p1')`)
+    const post = (type: string, data: object, bad = false) => { const raw = JSON.stringify({ type, data }), t = String(Math.floor(Date.now() / 1000)); return s.browser().call('POST', 'mail-events', raw, { 'svix-id': 'i', 'svix-timestamp': t, 'svix-signature': `v1,${createHmac('sha256', Buffer.from(bad ? 'eA==' : key, 'base64')).update(`i.${t}.${raw}`).digest('base64')}` }) }
+    assert.equal((await post('email.bounced', { email_id: 'p1' }, true)).status, 400); assert.equal((await s.browser().call('POST', 'mail-events', '{}')).status, 400)
+    await post('email.delivered', { email_id: 'p1' }); assert.equal((await s.db.query(`select delivery from plan_mail`)).rows[0].delivery, 'delivered')
+    await post('email.bounced', { email_id: 'p1', bounce: { type: 'Permanent' } }); await post('email.bounced', { email_id: 'p1', bounce: { type: 'Permanent' } })
+    assert.equal((await s.db.query(`select 1 from plan_suppressed`)).rows.length, 1); assert.deepEqual((await s.db.query(`select to_email from plan_mail where template='late'`)).rows, [{ to_email: 'owner@x.com' }]); assert.equal(await queueFollowups(s.db, s.c, at(4)), 0)
+  } finally { s.end() }
+})
+test('erase notice: only people who never agreed, once, near day 25, with no offer', async () => {
+  const s = await shop(); try {
+    for (const [id, consent] of [['no', null], ['yes', NOTICE_VERSION]] as const) await s.person(id, { consent }); await s.db.query(`update plan_budgets set created_at=now()-interval '24 days'`); assert.equal(await queueEraseNotices(s.db, s.c), 0)
+    await s.db.query(`update plan_budgets set created_at=now()-interval '26 days'`); assert.equal(await queueEraseNotices(s.db, s.c), 1); assert.equal(await queueEraseNotices(s.db, s.c), 0)
+    const m = (await s.db.query(`select * from plan_mail`)).rows[0], r = render('erase', m.payload, s.c); assert.equal(m.to_email, 'no@x.com'); assert.equal(m.commercial, false); assert.doesNotMatch(r.text, /\$|planner/i); assert.match(mailHtml(r, 'https://shop.test'), /Run a new free budget<\/a>/)
+  } finally { s.end() }
+})
+test('switched off: nothing is queued', async () => { const s = await shop({ PLAN_FOLLOWUPS_ENABLED: '' }); try { await s.person('a'); assert.equal(await queueFollowups(s.db, s.c, at(4)), 0); assert.equal(await queueEraseNotices(s.db, s.c), 0) } finally { s.end() } })

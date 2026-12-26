@@ -588,7 +588,8 @@
         "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
         "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
         "https://www.howardweddingrentals.com/blog/wedding-reception-layout-ideas",
-        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-ideas-to-involve-guests"
       ],
       "queue_id": "kw-017"
     },
@@ -624,7 +625,8 @@
         "https://www.howardweddingrentals.com/blog/wedding-ceremony-chairs-vs-pews",
         "https://www.howardweddingrentals.com/blog/how-long-is-a-wedding-ceremony",
         "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
-        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script"
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-outline-and-script",
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-ideas-to-involve-guests"
       ],
       "queue_id": "kw-018"
     },
@@ -859,7 +861,9 @@
         "https://www.howardweddingrentals.com/seating-chart-tool",
         "https://www.howardweddingrentals.com/contact"
       ],
-      "linked_from": [],
+      "linked_from": [
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-ideas-to-involve-guests"
+      ],
       "queue_id": "kw-024"
     },
     {
@@ -928,6 +932,36 @@
       ],
       "linked_from": [],
       "queue_id": "kw-030"
+    },
+    {
+      "slug": "wedding-ceremony-ideas-to-involve-guests",
+      "title": "Wedding Ceremony Ideas to Involve Guests (Calmly)",
+      "url": "https://www.howardweddingrentals.com/blog/wedding-ceremony-ideas-to-involve-guests",
+      "pillar_id": "ceremony-planning",
+      "primary_keyword": "wedding ceremony ideas to involve guests",
+      "secondary_keywords": [
+        "wedding ceremony ideas near me",
+        "wedding ceremony ideas to include child",
+        "garden wedding ceremony decor ideas"
+      ],
+      "published_date": "2026-12-26",
+      "last_updated": "2026-12-26",
+      "tags": [
+        "wedding ceremony ideas",
+        "involve guests",
+        "ceremony planning",
+        "wedding traditions"
+      ],
+      "excerpt": "Wedding ceremony ideas to involve guests, kids and family, from ring warming to a group vow, so everyone feels part of the moment without the fuss.",
+      "links_to": [
+        "https://www.howardweddingrentals.com/blog/wedding-ceremony-seating-guide",
+        "https://www.howardweddingrentals.com/blog/small-wedding-ceremony-ideas",
+        "https://www.howardweddingrentals.com/blog/wedding-aisle-ideas",
+        "https://www.howardweddingrentals.com/services",
+        "https://www.howardweddingrentals.com/contact"
+      ],
+      "linked_from": [],
+      "queue_id": "kw-032"
     }
   ]
 }

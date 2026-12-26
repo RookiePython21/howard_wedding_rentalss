@@ -74,7 +74,7 @@ export async function drainMail(db: Db, c: Config, limit = 20, only?: string, ch
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `plan-mail-${m.id}` },
-        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.supportEmail, ...body, html: body.html ?? mailHtml({ ...body, preview, cta }, c.origin),
+        body: JSON.stringify({ from: c.mailFrom, to: [m.to_email], reply_to: c.replyTo, ...body, html: body.html ?? mailHtml({ ...body, preview, cta }, c.origin),
           ...(m.commercial ? { headers: { 'List-Unsubscribe': `<${c.origin}/api/plan/unsubscribe?t=${m.payload.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }),
       })
       if (!r.ok) throw new Error(`mail provider returned ${r.status}`)

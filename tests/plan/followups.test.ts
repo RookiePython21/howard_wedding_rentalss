@@ -29,12 +29,12 @@ async function shop(env: Record<string, string> = {}) {
 const subjects = (m: any[]) => m.map((x) => x.subject)
 
 test('three emails in order, once each, with the couple’s own numbers', async () => {
-  const s = await shop(); try {
+  const s = await shop({ PLAN_REPLY_TO: 'replies@x.com' }); try {
     await s.person('a'); assert.equal((await s.run(3)).length, 0)
     const [t1] = await s.run(4); assert.equal(t1.subject, 'Planning for 120 guests? What would 10 more cost?'); assert.match(t1.text, /near Cookeville was \$18\.50\..*about \$185,/); assert.doesNotMatch(t1.text, /a few days ago/)
     assert.equal((await s.run(5)).length, 0); assert.deepEqual(subjects(await s.run(48)), ['Which venue costs less, $2,500 or $3,000?']); assert.deepEqual(subjects(await s.run(96)), ['Before you pay a wedding deposit'])
     for (const h of [97, 120, 240, 500]) assert.equal((await s.run(h)).length, 0)
-    for (const m of s.mails) { assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.match(m.html, /PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']); assert.equal(m.preview, undefined); assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/) }
+    for (const m of s.mails) { assert.equal(m.reply_to, 'replies@x.com'); assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.match(m.html, /PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']); assert.equal(m.preview, undefined); assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/) }
   } finally { s.end() }
 })
 test('no per-guest price near them: a labeled example. No venue asked for: the catering version', async () => {

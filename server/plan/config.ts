@@ -20,6 +20,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     mailWebhookSecret: env.PLAN_RESEND_WEBHOOK_SECRET ?? '',
     postalAddress: env.PLAN_POSTAL_ADDRESS ?? '',
     supportEmail: env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
+    // Where replies to our emails go. Falls back to the support address.
+    replyTo: env.PLAN_REPLY_TO || env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
     // Where the shop writes when a couple's free budget is late.
     alertEmail: env.PLAN_ALERT_EMAIL || env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
     followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',

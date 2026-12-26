@@ -10,7 +10,7 @@ const line = (o: Partial<Line>): Line => ({ id: 'x', category: 'catering', label
 const plan = (lines: Line[], o: Partial<Plan> = {}): Plan => ({ guests: 100, seatsPerTable: 8, targetCents: null, lines, fees: [], taxBps: 0, contingencyBps: 0, tipsCents: 0, depositsPaidCents: 0, ...o })
 
 test('catalog: every upgrade path charges the difference', () => {
-  assert.deepEqual(TIER_ORDER.map((t) => quoteFor(t, null).dueCents), [900, 2700, 4900, 6900])
+  assert.deepEqual(TIER_ORDER.map((t) => quoteFor(t, null).dueCents), [900, 2700, 4900, 6900, 7900]); assert.deepEqual((['budget', 'venue', 'planner', 'complete'] as const).map((t) => quoteFor('website', t).dueCents), [5200, 7000, 3000, 1000])
   assert.equal(quoteFor('planner', 'venue').dueCents, 4000); assert.equal(quoteFor('complete', 'venue').dueCents, 6000); assert.equal(quoteFor('complete', 'planner').dueCents, 2000)
   assert.equal(quoteFor('budget', 'venue').dueCents, 1800); assert.equal(quoteFor('planner', 'budget').dueCents, 2200); assert.equal(quoteFor('complete', 'budget').dueCents, 4200)
   assert.ok(quoteFor('venue', 'planner').owned); assert.equal(quoteFor('venue', 'complete').dueCents, 0)

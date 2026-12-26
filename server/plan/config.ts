@@ -1,3 +1,5 @@
+import type { Tier } from '../../src/plan/catalog.js'
+
 // Every setting the planning shop reads. Names only live here and in docs/plan/SETUP.md.
 export function config(env: NodeJS.ProcessEnv = process.env) {
   const stripeKey = env.PLAN_STRIPE_SECRET_KEY ?? ''
@@ -24,6 +26,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     replyTo: env.PLAN_REPLY_TO || env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
     // Where the shop writes when a couple's free budget is late.
     alertEmail: env.PLAN_ALERT_EMAIL || env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
+    // What new buyers may choose. The website opens with PLAN_WEBSITE_SALES=yes. PLAN_OLD_PRODUCTS=off retires the $9, $49 and $69 products.
+    forSale: (['venue', 'budget', 'planner', 'complete', 'website'] as Tier[]).filter((t) => t === 'budget' || (t === 'website' ? env.PLAN_WEBSITE_SALES === 'yes' : env.PLAN_OLD_PRODUCTS !== 'off')),
     followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',
     metaPixelId: env.VITE_META_PIXEL_ID ?? '',
     metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',

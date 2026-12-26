@@ -15,12 +15,14 @@ import Stripe from 'stripe'
 import { config } from '../server/plan/config.js'
 import { migrate, type Db } from '../server/plan/db.js'
 import { handle } from '../server/plan/handlers.js'
+import { viewer } from '../server/plan/http.js'
+import { grantWebsite } from './plan-grant.js'
 import { buildReportPdf } from '../src/plan/report.js'
 
 const arg = (n: string, d = '') => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
 const port = Number(arg('port', '4310')), dist = resolve(arg('dist', 'dist')), files = arg('files')
 const env = process.env, budget = arg('budget'), mailDir = arg('mail', 'node_modules/.plan-mail')
-const c = config({ PLAN_SIGNING_SECRET: 'local-only-'.repeat(4), PLAN_ADMIN_TOKEN: 'local-admin-token-0123456789', CRON_SECRET: 'local-cron', PLAN_CHECKOUT_ENABLED: 'yes', PLAN_ORIGIN: `http://localhost:${port}`, PLAN_STRIPE_SECRET_KEY: env.STRIPE_TEST_SECRET_KEY, PLAN_STRIPE_WEBHOOK_SECRET: env.PLAN_STRIPE_WEBHOOK_SECRET,
+const c = config({ PLAN_SIGNING_SECRET: 'local-only-'.repeat(4), PLAN_ADMIN_TOKEN: 'local-admin-token-0123456789', CRON_SECRET: 'local-cron', PLAN_CHECKOUT_ENABLED: 'yes', PLAN_WEBSITE_SALES: arg('website', 'yes'), PLAN_OLD_PRODUCTS: arg('old', 'on'), PLAN_ORIGIN: `http://localhost:${port}`, PLAN_STRIPE_SECRET_KEY: env.STRIPE_TEST_SECRET_KEY, PLAN_STRIPE_WEBHOOK_SECRET: env.PLAN_STRIPE_WEBHOOK_SECRET,
   ...(budget ? { PLAN_RESEND_API_KEY: 'local', PLAN_MAIL_FROM: 'local@localhost', PLAN_BUDGET_DAILY_USD: budget === 'live' ? env.PLAN_BUDGET_DAILY_USD : '1000' } : {}) } as NodeJS.ProcessEnv)
 if (!/^(sk|rk)_test_/.test(c.stripeKey)) throw new Error('Local testing needs a Stripe test key.')
 const p = new PGlite()
@@ -41,12 +43,14 @@ const deps = { findVendors, background: (w: Promise<unknown>) => void w.catch(co
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.json': 'application/json', '.xml': 'application/xml', '.woff2': 'font/woff2' }
 createServer(async (q, s) => {
   const url = new URL(q.url ?? '/', `http://localhost:${port}`)
-  if (url.pathname.startsWith('/api/plan/')) {
+  if (url.pathname.startsWith('/api/plan/') || url.pathname.startsWith('/w/')) {
     const chunks: Buffer[] = []; for await (const k of q) chunks.push(k as Buffer)
     const r = await handle(new Request(url, { method: q.method, headers: q.headers as Record<string, string>, body: chunks.length ? Buffer.concat(chunks) : undefined }), deps)
     if (r.status >= 400) console.log(q.method, url.pathname, r.status)
     s.writeHead(r.status, Object.fromEntries(r.headers)); s.end(Buffer.from(await r.arrayBuffer())); return
   }
+  // Test pages only: opens the website for the browser that just visited, without paying.
+  if (url.pathname === '/api/local-grant') { const h = (await viewer({ ...deps, url, req: new Request(url, { headers: q.headers as Record<string, string> }) }, false)).v!.hash; s.writeHead(200); s.end(await db.tx((t) => grantWebsite(t, url.searchParams.get('email')!, h))); return }
   if (url.pathname.startsWith('/api/')) { s.writeHead(404); s.end(); return }
   const base = join(dist, decodeURIComponent(url.pathname)); if (!base.startsWith(dist)) { s.writeHead(400); s.end(); return }
   const f = [base, `${base}.html`, join(base, 'index.html'), join(dist, 'index.html')].find((x) => existsSync(x) && statSync(x).isFile())!

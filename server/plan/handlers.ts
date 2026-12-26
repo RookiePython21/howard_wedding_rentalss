@@ -1,57 +1,22 @@
 // All /api/plan/* routes as Web-standard handlers, so Vercel, local dev and the tests run the same code.
 import Stripe from 'stripe'
-import type { Config } from './config.js'
-import type { Db, Q } from './db.js'
-import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, upsertCustomer, type StripeLike, type Viewer } from './orders.js'
-import { cleanAttribution, cleanEmail, newId, newToken, readCookie, safeEqual, safePath, setCookie, sha, sign, unsign } from './security.js'
+import { body, fail, ip, json, limited, origin, viewer, type Ctx, type Deps } from './http.js'
+import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, upsertCustomer } from './orders.js'
+import { cleanAttribution, cleanEmail, newId, newToken, safeEqual, safePath, sha, sign, unsign } from './security.js'
 import { drainMail, enqueue } from './mail.js'
 import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, maySend, queueEraseNotices, queueFollowups } from './followups.js'
 import { mailEvent, signedByResend } from './mailevents.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import { adminPage, adminReport } from './admin.js'
-import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, type Tier } from '../../src/plan/catalog.js'
+import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, WEBSITE_REFUND, type Tier } from '../../src/plan/catalog.js'
+export type { Deps } from './http.js'
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
 import { openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
-import { cleanDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
-import { alertLate, budgetStatus, budgetUpkeep, latestSummary, readdress, runBudget, type BudgetDeps } from './budgets.js'
+import { hostedUntil } from '../../src/plan/site.js'
+import { guestPage, queueSiteMail, SITE_GET, SITE_POST } from './sites.js'
+import { cleanDate, longDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
+import { alertLate, budgetStatus, budgetUpkeep, latestSummary, readdress, runBudget } from './budgets.js'
 import { parseDraft } from '../../src/plan/draft.js'
-
-export interface Deps extends BudgetDeps { background: (work: Promise<unknown>) => void; db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
-type Ctx = Deps & { req: Request; url: URL }
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex', ...headers } })
-const fail = (status: number, code: string, message: string, extra: object = {}) => json({ code, message, ...extra }, status)
-
-async function body(req: Request, max = 100_000): Promise<Record<string, any>> { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const raw = await req.text()
-  if (raw.length > max) throw new RangeError('too large')
-  const v = JSON.parse(raw || '{}')
-  return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-}
-
-async function limited(q: Q, name: string, who: string, max: number, seconds: number): Promise<boolean> {
-  const r = await q.query(
-    `insert into plan_rate_limits(bucket,count,resets_at) values($1,1,now()+make_interval(secs=>$2))
-     on conflict(bucket) do update set count=case when plan_rate_limits.resets_at<now() then 1 else plan_rate_limits.count+1 end,
-       resets_at=case when plan_rate_limits.resets_at<now() then now()+make_interval(secs=>$2) else plan_rate_limits.resets_at end returning count`,
-    [`${name}:${sha(who)}`, seconds])
-  return r.rows[0].count > max
-}
-const ip = (req: Request) => (req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? 'local').trim()
-
-async function viewer(x: Ctx, create: boolean): Promise<{ v: Viewer | null; headers: Record<string, string> }> {
-  let token = readCookie(x.req)
-  const load = async (h: string) => (await x.db.query(`select s.*, c.email from plan_sessions s left join plan_customers c on c.id=s.customer_id where s.id_hash=$1`, [h])).rows[0]
-  let row = token ? await load(sha(token)) : undefined
-  if (row) return { v: { hash: row.id_hash, customerId: row.customer_id, email: row.email, attribution: row.attribution }, headers: {} }
-  if (!create) return { v: null, headers: {} }
-  token = newToken()
-  await x.db.query(`insert into plan_sessions(id_hash) values($1)`, [sha(token)])
-  row = await load(sha(token))
-  return { v: { hash: row!.id_hash, customerId: null, email: null, attribution: {} }, headers: { 'Set-Cookie': setCookie(token, origin(x).startsWith('https:')) } }
-}
-const origin = (x: Ctx) => x.config.origin || x.url.origin
 
 const publicOrder = (o: any) => ({ order: o.id, status: o.status, tier: o.target, prior: o.prior, subtotalCents: o.subtotal_cents, taxCents: o.tax_cents, paidCents: o.paid_cents, refundedCents: o.refunded_cents, paidAt: o.paid_at }) // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -60,7 +25,7 @@ async function me(x: Ctx) {
   const { v, headers } = await viewer(x, false)
   const tier = v ? ownedTier(await entitlements(x.db, v)) : null
   return json({
-    tier, verifiedEmail: !!v?.customerId, checkoutEnabled: x.config.checkoutEnabled, testMode: !x.config.live, mailEnabled: !!(x.config.mailKey && x.config.mailFrom), budgetsOpen: budgetsOpen(x),
+    tier, verifiedEmail: !!v?.customerId, forSale: x.config.forSale, checkoutEnabled: x.config.checkoutEnabled, testMode: !x.config.live, mailEnabled: !!(x.config.mailKey && x.config.mailFrom), budgetsOpen: budgetsOpen(x),
     refundTerms: x.config.refundTerms || null, taxEnabled: x.config.taxEnabled, supportEmail: x.config.supportEmail,
     quotes: Object.fromEntries((Object.keys(TIERS) as Tier[]).map((t) => [t, quoteFor(t, tier)])),
   }, 200, headers)
@@ -121,6 +86,8 @@ async function checkout(x: Ctx) {
   const key = typeof b.idempotencyKey === 'string' && /^[\w-]{16,64}$/.test(b.idempotencyKey) ? b.idempotencyKey : null
   if (!isTier(b.tier) || !key) return fail(400, 'bad_request', 'Choose a product and try again.')
   const target: Tier = b.tier
+  if (!x.config.forSale.includes(target)) return fail(410, 'off_sale', 'This is no longer on sale. If you bought it, sign in by email to open it.')
+  const promise = target === 'website' ? WEBSITE_REFUND : x.config.refundTerms
   const { v, headers } = await viewer(x, true)
   const attribution = cleanAttribution(b.attribution) // the browser sends the last paid click, for seven days
   const returnPath = safePath(b.returnPath, TIERS[target].route)
@@ -154,7 +121,7 @@ async function checkout(x: Ctx) {
       payment_intent_data: { metadata: { app: 'hwr_plan', plan_order_id: id }, description: quote.prior ? `${TIERS[target].name} (upgrade from ${TIERS[quote.prior].name})` : TIERS[target].name },
       automatic_tax: { enabled: x.config.taxEnabled },
       submit_type: 'pay', expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}${x.config.refundTerms ? ` ${x.config.refundTerms}` : ''}` } },
+      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}${target === 'website' ? ` Your website is hosted until ${longDate(hostedUntil(new Date()).toISOString().slice(0, 10))}. It does not renew.` : ''}${promise ? ` ${promise}` : ''}` } },
       success_url: `${origin(x)}/plan/order?order=${id}`, cancel_url: `${origin(x)}${returnPath}?checkout=canceled`,
     }
     await q.query(
@@ -222,7 +189,7 @@ async function restore(x: Ctx) {
   const email = cleanEmail(b.email)
   if (!email) return fail(400, 'email', 'Enter the email address you used at checkout.')
   if (await limited(x.db, 'restore-ip', ip(x.req), 10, 3600) || await limited(x.db, 'restore-email', email, 4, 3600)) return fail(429, 'slow_down', 'Too many tries. Please wait an hour or contact support.')
-  const cust = (await x.db.query(`select c.id from plan_customers c where c.email=$1 and exists(select 1 from plan_entitlements e where e.customer_id=c.id)`, [email])).rows[0]
+  const cust = (await x.db.query(`select c.id from plan_customers c where c.email=$1 and (exists(select 1 from plan_entitlements e where e.customer_id=c.id) or exists(select 1 from plan_members m where m.customer_id=c.id))`, [email])).rows[0]
   if (cust) {
     const token = newToken()
     await x.db.query(`insert into plan_restore_tokens(token_hash,customer_id,next_path,expires_at) values($1,$2,$3,now()+interval '30 minutes')`, [sha(token), cust.id, safePath(b.next, '/plan/access')])
@@ -410,11 +377,11 @@ async function cron(x: Ctx) {
   const reconciled = await reconcile(x.db, x.stripe, x.config)
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const reminders = await queueReminders(x.db)
-  const queued = await queueFollowups(x.db, x.config) + await queueEraseNotices(x.db, x.config)
+  const queued = await queueFollowups(x.db, x.config) + await queueEraseNotices(x.db, x.config) + await queueSiteMail(x.db)
   const late = await alertLate(x)
   const mail = await drainMail(x.db, x.config, 20, undefined, (m) => maySend(x.db, x.config, m))
   for (const id of await budgetUpkeep(x)) startBudget(x, id)
-  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
+  await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase','replies','hosting','partner') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
   return json({ reconciled, reminders, queued, late, mail })
@@ -431,11 +398,14 @@ async function admin(x: Ctx) {
 }
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
-  GET: { me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
-  POST: { budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
+  GET: { ...SITE_GET, me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
+  POST: { ...SITE_POST, budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)
+  // A couple's website: /w/emma-and-jack. Vercel may hand us either the address the guest used or the one it was sent on to.
+  const guest = url.pathname.startsWith('/w/') ? url.pathname.slice(3) : url.pathname === '/api/plan/w' ? url.searchParams.get('path') ?? '' : null
+  if (guest !== null && req.method === 'GET') return guestPage({ ...deps, req, url }, guest)
   const name = url.pathname.replace(/^\/api\/plan\//, '').replace(/\/$/, '')
   const fn = ['GET', 'POST'].includes(req.method) && Object.keys(ROUTES[req.method]).includes(name) ? ROUTES[req.method][name] : null
   if (!fn) return fail(404, 'not_found', 'Not found')

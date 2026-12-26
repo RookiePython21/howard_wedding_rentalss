@@ -25,5 +25,5 @@
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
     }
   ],
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/w/:path*", "destination": "/api/plan/w?path=:path*" }, { "source": "/((?!api/).*)", "destination": "/index.html" }]
 }

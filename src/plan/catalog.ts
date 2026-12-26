@@ -1,10 +1,10 @@
 // One catalog for the digital planning shop. The server charges from it and every page renders from
 // it, so a price can only ever be changed here. Isomorphic: no DOM, no Node imports.
-export type Tier = 'venue' | 'budget' | 'planner' | 'complete'
+export type Tier = 'venue' | 'budget' | 'planner' | 'complete' | 'website'
 export type OwnedTier = Tier | null
 
 export const CURRENCY = 'usd'
-export const CATALOG_VERSION = '2026-12-24'
+export const CATALOG_VERSION = '2026-12-26'
 
 export const TIERS: Record<Tier, {
   rank: number; name: string; short: string; totalCents: number; route: string; summary: string; formats: string[]
@@ -29,10 +29,17 @@ export const TIERS: Record<Tier, {
     summary: 'The full planner plus a short, private brief for every helper.',
     formats: ['Planner-Complete.xlsx (planner with the handoff tabs)', 'Planner-Complete-Example.xlsx (filled example)', 'Handoff-Packets.html (makes a PDF for each helper, on your device)', 'Handoff-Forms.pdf (fillable and printable)', 'Everything in the Wedding Command Center'],
   },
+  website: {
+    rank: 5, name: 'Wedding Website & Guest List', short: 'website', totalCents: 7900, route: '/plan/website',
+    summary: 'One link for your guests. One list that fills itself in for you.',
+    formats: ['Your own wedding website, hosted for 18 months', 'RSVPs, meals and allergies in one guest list', 'A text invitation for each household, and a QR code to print', 'Final counts for your caterer (print or Excel)', 'The online budget and vendor planner', 'Every workbook and guide in our shop'],
+  },
 }
+/** The website has its own refund window. Everything else uses the shop's promise. */
+export const WEBSITE_REFUND = 'Not happy with it? Email us within 30 days of buying and we will refund you.'
 
-export const TIER_ORDER: Tier[] = ['venue', 'budget', 'planner', 'complete']
-export const isTier = (v: unknown): v is Tier => v === 'venue' || v === 'budget' || v === 'planner' || v === 'complete'
+export const TIER_ORDER: Tier[] = ['venue', 'budget', 'planner', 'complete', 'website']
+export const isTier = (v: unknown): v is Tier => v === 'venue' || v === 'budget' || v === 'planner' || v === 'complete' || v === 'website'
 
 export const highestTier = (tiers: Tier[]): OwnedTier =>
   tiers.reduce<OwnedTier>((best, t) => (!best || TIERS[t].rank > TIERS[best].rank ? t : best), null)
@@ -49,7 +56,7 @@ export function quoteFor(target: Tier, prior: OwnedTier): Quote {
 
 /** Tiers whose files a buyer of `t` may download (each tier includes the ones below it). */
 export const includedTiers = (t: OwnedTier): Tier[] => (t ? TIER_ORDER.filter((x) => TIERS[x].rank <= TIERS[t].rank) : [])
-export const nextTier = (t: OwnedTier): Tier | null => TIER_ORDER.find((x) => TIERS[x].rank > (t ? TIERS[t].rank : 0)) ?? null
+export const nextTier = (t: OwnedTier, forSale: Tier[] = TIER_ORDER): Tier | null => TIER_ORDER.find((x) => forSale.includes(x) && TIERS[x].rank > (t ? TIERS[t].rank : 0)) ?? null
 
 export function usd(cents: number): string {
   const whole = cents % 100 === 0
@@ -64,8 +71,9 @@ export function creditLine(q: Quote): string {
 export const hasPlan = (t: OwnedTier) => !!t && TIERS[t].rank >= TIERS.budget.rank
 
 export function buyLabel(q: Quote): string {
-  if (q.owned) return q.target === 'budget' ? 'Open my plan' : 'Open my files'
+  if (q.owned) return q.target === 'website' ? 'Open our website' : q.target === 'budget' ? 'Open my plan' : 'Open my files'
   if (q.target === 'budget') return `Unlock My Personal Wedding Plan · ${usd(q.dueCents)}`
+  if (q.target === 'website') return q.prior ? `Add our website · ${usd(q.dueCents)}` : `Get our website · ${usd(q.dueCents)}`
   if (q.prior) return q.target === 'complete' ? `Add the handoff pack · ${usd(q.dueCents)}` : `Upgrade for ${usd(q.dueCents)}`
   return `Get the ${TIERS[q.target].short === 'handoff pack' ? 'bundle' : TIERS[q.target].short} · ${usd(q.dueCents)}`
 }

@@ -86,6 +86,25 @@ create table if not exists plan_suppressed(email text primary key, reason text n
 create table if not exists plan_workspaces(
   order_id text primary key references plan_orders(id), data jsonb not null, rev int not null default 1,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table if not exists plan_members(
+  customer_id text primary key references plan_customers(id), owner_id text not null references plan_customers(id), created_at timestamptz not null default now());
+create table if not exists plan_sites(
+  id text primary key, order_id text not null unique references plan_orders(id), slug text not null unique, draft jsonb not null, live jsonb, live_at timestamptz,
+  published boolean not null default false, pass_hash text, rev int not null default 1, tell boolean not null default true, told_at timestamptz,
+  expires_at timestamptz not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table if not exists plan_site_slugs(slug text primary key, site_id text not null, created_at timestamptz not null default now());
+create table if not exists plan_site_photos(id text primary key, site_id text not null references plan_sites(id), mime text not null, body bytea not null, created_at timestamptz not null default now());
+create table if not exists plan_households(
+  id text primary key, site_id text not null references plan_sites(id), label text not null, plus_max int not null default 0, link_ver int not null default 1,
+  rev int not null default 1, texted_at timestamptz, replied_at timestamptz, created_at timestamptz not null default now(), sort bigserial);
+create index if not exists plan_households_site on plan_households(site_id);
+create table if not exists plan_guests(
+  id text primary key, site_id text not null references plan_sites(id), household_id text not null references plan_households(id) on delete cascade, name text not null, name_key text not null,
+  plus boolean not null default false, reply text, meal text not null default '', diet text not null default '', sort int not null default 0);
+create index if not exists plan_guests_site on plan_guests(site_id, name_key);
+create table if not exists plan_replies(
+  id bigserial primary key, site_id text not null references plan_sites(id), household_id text, who text not null, said jsonb not null, at timestamptz not null default now());
+create index if not exists plan_replies_site on plan_replies(site_id, at);
 `
 export async function migrate(q: Q) {
   for (const s of SCHEMA.split(';').map((x) => x.trim()).filter(Boolean)) await q.query(s)

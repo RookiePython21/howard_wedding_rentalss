@@ -46,7 +46,7 @@ export class FakeStripe {
 let shared: Promise<Db> | null = null
 async function cleanDb() { // one engine per process, emptied between tests
   const db = await (shared ??= pgliteDb())
-  await db.query('truncate plan_enrollments, plan_suppressed, plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads, plan_town_lists, plan_budgets, plan_ai_spend cascade')
+  await db.query('truncate plan_members, plan_sites, plan_site_slugs, plan_site_photos, plan_households, plan_guests, plan_replies, plan_enrollments, plan_suppressed, plan_customers, plan_consents, plan_sessions, plan_orders, plan_event_receipts, plan_entitlements, plan_files, plan_mail, plan_restore_tokens, plan_events, plan_rate_limits, plan_downloads, plan_town_lists, plan_budgets, plan_ai_spend cascade')
   return db
 }
 export async function setup(env: Record<string, string> = {}) {
@@ -64,7 +64,15 @@ export async function setup(env: Record<string, string> = {}) {
       return { status: r.status, body, headers: r.headers }
     }
     const buy = async (tier: string, expectedCents: number, key = `key-${Math.random().toString(36).slice(2)}-abcdefgh`, extra: any = {}) => call('POST', 'checkout', { tier, expectedCents, idempotencyKey: key, ...extra })
-    return { call, buy, get cookie() { return cookie } }
+    // Guest pages set their own cookies, so this one keeps them all, like a phone does.
+    const jar = new Map<string, string>()
+    const visit = async (path: string, b?: any, headers: Record<string, string> = {}) => {
+      const r = await handle(new Request(`https://shop.test${b === undefined ? path : `/api/plan/${path}`}`, { method: b === undefined ? 'GET' : 'POST', headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), 'x-real-ip': `ip-${Math.random()}`, ...headers }, body: b === undefined ? undefined : JSON.stringify(b) }), deps)
+      const sc = r.headers.get('set-cookie'); if (sc) { const [k, ...v] = sc.split(';')[0].split('='); jar.set(k, v.join('=')) }
+      const text = await r.clone().text(); let body: any = text; try { body = JSON.parse(text) } catch { /* html */ }
+      return { status: r.status, body, headers: r.headers, text }
+    }
+    return { call, buy, visit, get cookie() { return cookie } }
   }
   const hook = async (type: string, object: any, id?: string) => { const { payload, header } = stripe.signed(type, object, id); return browser().call('POST', 'webhook', payload, { 'stripe-signature': header }) }
   const complete = async (b: ReturnType<typeof browser>, tier: string, cents: number, email: string, extra: any = {}) => {

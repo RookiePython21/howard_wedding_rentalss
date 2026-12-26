@@ -1,6 +1,7 @@
 // Browser-side helpers: saved draft, attribution, first-party events and API calls.
 import { newDraft, parseDraft, type Draft } from './draft'
 import type { OwnedTier, Quote, Tier } from './catalog'
+import type { Household, SiteContent } from './site'
 
 const read = (s: () => Storage, k: string) => { try { return s().getItem(k) } catch { return null } }
 const write = (s: () => Storage, k: string, v: string | null) => { try { if (v === null) s().removeItem(k); else s().setItem(k, v) } catch { /* storage blocked */ } }
@@ -31,7 +32,8 @@ export function track(name: EventName, sku?: Tier, arm?: string) {
   void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant: arm ?? activeArm(), route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
 }
 
-export interface Me { tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; budgetsOpen: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
+export interface SiteView { id: string; slug: string; url: string; rev: number; draft: SiteContent; live: SiteContent | null; published: boolean; locked: boolean; tell: boolean; expires: string; email: string; partner: string | null; households: Household[] }
+export interface Me { forSale: Tier[]; tier: OwnedTier; checkoutEnabled: boolean; testMode: boolean; mailEnabled: boolean; budgetsOpen: boolean; refundTerms: string | null; taxEnabled: boolean; supportEmail: string; verifiedEmail: boolean; quotes: Record<Tier, Quote> }
 export interface FileRow { id: string; tier: Tier; name: string; label: string; size: number; version: string; url: string }
 export interface OrderInfo { order: string; status: string; tier: Tier; prior: OwnedTier; subtotalCents: number; taxCents: number; paidCents: number; purchase: null | { eventId: string; valueCents: number; sku: Tier } }
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string, public data: any) { super(message) } } // eslint-disable-line @typescript-eslint/no-explicit-any

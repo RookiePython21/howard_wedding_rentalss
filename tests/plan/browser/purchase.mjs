@@ -15,8 +15,8 @@ const launch = () => puppeteer.launch({ executablePath: process.env.PUPPETEER_EX
 let bad = 0
 let n = 0
 const ok = (v, m) => { n++; console.log(v ? 'ok  ' : 'FAIL', m); if (!v) bad++ }
-const ROUTE = { venue: 'venues', budget: 'budget-planner', planner: 'planner', complete: 'handoff' }
-const INCLUDES = { venue: ['venue'], budget: ['venue'], planner: ['venue', 'planner'], complete: ['venue', 'planner', 'complete'] }
+const ROUTE = { venue: 'venues', budget: 'budget-planner', planner: 'planner', complete: 'handoff', website: 'website' }
+const INCLUDES = { venue: ['venue'], budget: ['venue'], planner: ['venue', 'planner'], complete: ['venue', 'planner', 'complete'], website: ['venue', 'planner', 'complete'] }
 
 // Stripe draws parts of its form in frames and changes the markup, so look for each field everywhere.
 async function find(t, sels, ms = 25000) {
@@ -38,7 +38,13 @@ async function until(fn, ms, what) {
   while (Date.now() < end) { try { if (await fn()) return } catch { /* mid-navigation */ } await wait(250) }
   throw new Error(`timed out waiting for ${what}`)
 }
+// Stripe sometimes switches to another payment method after the card is in. If the card box is gone and we are still there, go again.
 async function pay(t, card, email) {
+  let amount
+  for (let i = 0; i < 4; i++) { amount = await payOnce(t, card, email); for (let k = 0; k < 16 && t.url().startsWith('https://checkout.stripe.com'); k++) await wait(500); if (!t.url().startsWith('https://checkout.stripe.com') || (await find(t, CARD, 500))) break }
+  return amount
+}
+async function payOnce(t, card, email) {
   const t0 = Date.now(); const step = (m) => process.env.SHOTS && console.log('     ', m, Date.now() - t0, 'ms')
   await until(async () => t.url().startsWith('https://checkout.stripe.com'), 30000, 'Stripe page')
   await find(t, ['[data-testid="payment-form-submit-button"]', '[data-testid="hosted-payment-submit-button"]', 'button[type=submit]', '::-p-text(Payment method)'], 45000); await wait(1500)
@@ -90,7 +96,7 @@ async function buy(t, tier, cents, email, name) {
   await t.click('#main-cta .btn')
   const amount = await pay(t, '4242424242424242', email)
   ok(amount === `$${(cents / 100).toFixed(2)}`, `${name}: Stripe shows ${amount}`)
-  await until(async () => t.url().includes('/plan/order') && (await t.$eval('h1', (e) => e.textContent)) === (tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'), 40000, 'files page')
+  await until(async () => t.url().includes('/plan/order') && (await t.$eval('h1', (e) => e.textContent)) === (tier === 'website' ? 'Your wedding website is ready' : tier === 'budget' ? 'Your wedding plan is ready' : 'Your files are ready'), 40000, 'files page')
   return new URL(t.url()).searchParams.get('order')
 }
 
@@ -127,7 +133,7 @@ async function lane(name, fn) {
 const [box, host] = (process.env.TEST_MAIL ?? 'buyer@example.com').split('@')
 const mail = (k) => `${box}+${k}${Date.now()}@${host}`
 
-const only = process.env.LANES ?? 'ABCDE'
+const only = process.env.LANES ?? 'ABCDEFG'
 await Promise.all([
   lane('A', async (t) => {
     const m = mail('a')
@@ -161,6 +167,16 @@ await Promise.all([
     const m = mail('d')
     await buy(t, 'venue', 900, m, '$9 kit again'); await buy(t, 'complete', 6000, m, 'kit to bundle'); await has(t, 'complete', 'bundle by upgrade')
   }),
+  // The website, bought outright and then refunded, and bought after the $27 planner. Needs PLAN_WEBSITE_SALES=yes.
+  lane('F', async (t) => {
+    const id = await buy(t, 'website', 7900, mail('f'), 'website direct'); await has(t, 'website', 'website includes every file'); await t.screenshot({ path: `${out}/order-website.png`, fullPage: true })
+    await t.click('#open-plan'); await t.waitForFunction(() => document.body.innerText.includes('Set up your website'), { timeout: 10000 }); ok(true, 'the button opens website set up')
+    const slug = await t.evaluate(async () => { const p = (u, b) => fetch(`/api/plan/${u}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()); await p('site-start', { draft: { a: 'Mia', b: 'Leo' } }); return (await p('site-publish', { on: true })).site.slug })
+    const site = () => t.evaluate(async (s) => (await fetch(`/w/${s}`)).status, slug); ok(await site() === 200, 'the site opens for guests')
+    const s = (await stripe.checkout.sessions.list({ limit: 30 })).data.find((x) => x.client_reference_id === id); await stripe.refunds.create({ payment_intent: s.payment_intent })
+    let status = 0; for (let i = 0; i < 20 && status !== 404; i++) { await wait(1000); status = await site() } ok(status === 404, 'a full refund closes the site')
+  }),
+  lane('G', async (t) => { const m = mail('g'); await buy(t, 'budget', 2700, m, '$27 planner first'); await buy(t, 'website', 5200, m, 'planner to website'); await has(t, 'website', 'website by upgrade') }),
   // Needs a shop that can run free budgets (plan-dev.ts --budget demo).
   lane('E', async (t) => {
     const words = (s = 'main') => t.$eval(s, (e) => e.innerText), press = (x) => t.evaluate((v) => [...document.querySelectorAll('main button, main a')].find((e) => e.textContent.trim().startsWith(v)).click(), x), m = mail('e')

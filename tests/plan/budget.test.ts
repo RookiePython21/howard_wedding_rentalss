@@ -95,7 +95,9 @@ test('after 30 minutes the couple gets what is ready; the owner hears about a bu
   const wait = setInterval(() => undefined, 20)
   try {
     await s.browser().call('POST', 'budget', ask); await s.settled(); assert.equal(s.mails.length, 0)
-    await s.db.query(`update plan_budgets set created_at=now()-interval '31 minutes'`); await cron(); assert.equal(s.mails.length, 1); assert.match(s.mails[0].text, /DJ: We could not finish this search/)
+    await s.db.query(`update plan_budgets set created_at=now()-interval '31 minutes'`)
+    await s.db.query(`update plan_town_lists set status='working', lease_until=now()+interval '5 minutes' where category='djs'`); await cron(); assert.equal(s.mails.length, 0, 'a late budget waits for a search that is running')
+    await s.db.query(`update plan_town_lists set status='queued', lease_until=null where category='djs'`); await cron(); assert.equal(s.mails.length, 1); assert.match(s.mails[0].text, /DJ: We could not finish this search/)
     s.deps.findVendors = async () => { throw new Error('down') }
     await s.browser().call('POST', 'budget', { ...ask, town: 'Elsewhere', email: 'e@x.com' }); await s.settled(); await s.db.query(`update plan_budgets set created_at=now()-interval '2 hours' where status='working'`)
     await cron(); await cron(); const late = s.mails.slice(1); assert.deepEqual(late.map((m) => m.to[0]), ['owner@x.com']); assert.doesNotMatch(late[0].text, /e@x\.com/)

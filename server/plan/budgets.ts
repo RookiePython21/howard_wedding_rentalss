@@ -103,7 +103,8 @@ async function finish(d: BudgetDeps, town: string, state: string) {
       const b = (await q.query(`select b.*, c.email, b.created_at < now()-make_interval(mins=>$2) late from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1 and b.status='working' for update of b`, [id, LATE_MIN])).rows[0]
       if (!b) return null
       const lists = await listsFor(q, b), at = (c: string) => lists.find((l) => l.category === c)
-      if (!b.late && !b.categories.every((c: string) => ['ready', 'failed'].includes(at(c)?.status))) return null
+      const open = b.categories.filter((c: string) => !['ready', 'failed'].includes(at(c)?.status))
+      if (open.length && (!b.late || open.some((c: string) => at(c)?.status === 'working' && at(c)?.leased))) return null // late or not, wait for a search that is running right now
       if (!b.categories.some((c: string) => at(c)?.status === 'ready')) return null // nothing worked: keep trying instead of sending an empty budget
       const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)?.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
       const result: BudgetResult = { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) }

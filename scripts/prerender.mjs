@@ -82,6 +82,7 @@ const STATIC_ROUTES = [
   '/plan/cost',
   '/plan/venues',
   '/plan/budget-planner',
+  '/plan/website',
   '/plan/my-plan',
   '/plan/planner',
   '/plan/handoff',

@@ -354,6 +354,13 @@ async function mailHook(x: Ctx) {
   await mailEvent(x.db, x.config, JSON.parse(raw))
   return json({ ok: true })
 }
+const DOT = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+/** The dot in a sales email. Some mail apps load it by themselves, so opens are a rough guide. */
+async function seen(x: Ctx) {
+  const t = unsign<{ k: string; m: string; exp: number }>(x.url.searchParams.get('m') ?? '', x.config.signingSecret)
+  if (t?.k === 'seen') await x.db.query(`update plan_mail set opened_at=now() where id=$1 and commercial and opened_at is null`, [t.m])
+  return new Response(new Uint8Array(DOT), { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'private, no-store' } })
+}
 async function unsubscribe(x: Ctx) {
   const t = unsign<{ k: string; c: string; exp: number }>(x.url.searchParams.get('t') ?? '', x.config.signingSecret)
   const page = (msg: string, status = 200) => new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Email preferences</title><body style="font:17px/1.5 sans-serif;max-width:32rem;margin:15vh auto;padding:0 20px">${msg}</body></html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
@@ -401,7 +408,7 @@ async function admin(x: Ctx) {
 }
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
-  GET: { ...SITE_GET, me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
+  GET: { ...SITE_GET, me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, seen, cron, admin },
   POST: { ...SITE_POST, budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {

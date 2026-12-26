@@ -2,7 +2,8 @@
 // what they have done, and every rule is checked again just before it goes out (maySend).
 import type { Config } from './config.js'
 import type { Db, Q, Row } from './db.js'
-import { sign } from './security.js'
+import { sha, sign } from './security.js'
+import { testOf, type Arm, type TestId } from '../../src/plan/subjects.js'
 import { enqueue, type Template } from './mail.js'
 import { parseWorkspace, type Workspace } from '../../src/plan/workspace.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
@@ -90,6 +91,12 @@ export function nextFor(f: Facts, now: Date): { template: Template; payload: obj
   return { template: step[0], payload: { town: b?.town, guests: b?.guests, perGuest: per.length ? Math.min(...per) : null, venue: !b || (b.categories as string[]).includes('venues'), existing: f.existing } }
 }
 
+/** Even split: the subject sent less often so far goes next. A tie is broken by the person, so nobody always gets the same side. */
+async function armFor(q: Q, test: TestId | null, id: string): Promise<Arm> {
+  const r = (await q.query(`select count(*) filter(where variant='a')::int a, count(*) filter(where variant='b')::int b from plan_mail where test=$1 and status<>'canceled'`, [test])).rows[0]
+  return r.a !== r.b ? (r.a < r.b ? 'a' : 'b') : parseInt(sha(`${test}:${id}`).slice(0, 2), 16) % 2 ? 'b' : 'a'
+}
+
 export async function queueFollowups(db: Db, c: Config, now = new Date()): Promise<number> {
   if (!c.followupsEnabled || !c.postalAddress) return 0
   // New sign-ups join by themselves once their budget is out. People from before the notice join only through scripts/plan-enroll.ts.
@@ -109,7 +116,8 @@ export async function queueFollowups(db: Db, c: Config, now = new Date()): Promi
       if (!next) return 0
       // One that was canceled before it left does not block the rest of the series.
       await q.query(`delete from plan_mail where dedupe=$1 and status='canceled'`, [`${next.template}:${p.id}`])
-      return (await enqueue(q, { dedupe: `${next.template}:${p.id}`, template: next.template, to: f.email, customerId: p.id, payload: { ...next.payload, unsubscribe: unsubscribeToken(c, p.id, now) } })) ? 1 : 0
+      const test = testOf(next.template, next.payload as Row)
+      return (await enqueue(q, { test, variant: await armFor(q, test, p.id), dedupe: `${next.template}:${p.id}`, template: next.template, to: f.email, customerId: p.id, payload: { ...next.payload, unsubscribe: unsubscribeToken(c, p.id, now) } })) ? 1 : 0
     })
   }
   return n

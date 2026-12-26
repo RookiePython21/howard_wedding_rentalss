@@ -50,6 +50,8 @@ Rules are in `server/plan/followups.ts`, words in `server/plan/mail.ts`. Only pe
 | w1 | Website bought, never published after 48 hours. Two versions: started or not |
 | news | Signed up before the website went on sale (2026-12-26 8:15 AM CT) and finished t1 to t3: once, 48 hours later |
 
+**Subject line test (since 2026-12-26).** Each email has two subjects, in `src/plan/subjects.ts`, split evenly. The body is the same for both. Results: the dashboard's "Subject line test" table, or `scripts/plan-subject-test.ts`. Judge on clicks and purchases: some mail apps open every email by themselves. Clicks are counted by our own page, so people who block tracking are missed. To change a subject, edit that file; results are kept per exact subject.
+
 `PLAN_FOLLOWUPS_ENABLED` turns all of them off. Without `PLAN_WEBSITE_SALES=yes`, c1 to c3, r2 and news stop. Preview or send yourself copies: `scripts/plan-email-preview.ts`.
 
 ## Switches

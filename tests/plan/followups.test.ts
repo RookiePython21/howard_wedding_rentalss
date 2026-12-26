@@ -6,6 +6,8 @@ import { goodHour, maySend, queueEraseNotices, queueFollowups } from '../../serv
 import { drainMail, render } from '../../server/plan/mail.js'
 import { mailHtml } from '../../server/plan/mailhtml.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
+import { SUBJECTS } from '../../src/plan/subjects.js'
+import { subjectTest } from '../../server/plan/admin.js'
 import { newWorkspace } from '../../src/plan/workspace.js'
 
 const T0 = Date.parse('2027-01-11T16:00:00Z') // Monday, 10 am Central
@@ -30,19 +32,21 @@ async function shop(env: Record<string, string> = {}) {
   const uses = async (id: string, date = '') => { const w = newWorkspace({ today: '2027-01-11', date }); await s.db.query(`insert into plan_workspaces(order_id,data) values($1,$2)`, [id, JSON.stringify({ ...w, tasks: [{ id: 'x1', label: 'Call venue', due: '', done: false }] })]) }
   return { ...s, c, mails, person, order, own, buys, leaves, uses, run, end: () => { globalThis.fetch = f } }
 }
-const subjects = (m: any[]) => m.map((x) => x.subject)
+/** Which email it is, from its subject. Either version counts. */
+const idOf = (m: any) => Object.entries(SUBJECTS).find(([, v]) => (v as readonly string[]).includes(m.subject))?.[0]
+const subjects = (m: any[]) => m.map(idOf)
 
 test('three emails in order, once each, with the couple’s own numbers', async () => {
   const s = await shop({ PLAN_REPLY_TO: 'replies@x.com' }); try {
     await s.person('a'); assert.equal((await s.run(3)).length, 0)
-    const [t1] = await s.run(4); assert.equal(t1.subject, 'Planning for 120 guests? What would 10 more cost?'); assert.match(t1.text, /near Cookeville was \$18\.50\..*about \$185,/); assert.doesNotMatch(t1.text, /a few days ago/)
-    assert.equal((await s.run(5)).length, 0); assert.deepEqual(subjects(await s.run(48)), ['Which venue costs less, $2,500 or $3,000?']); assert.deepEqual(subjects(await s.run(96)), ['Before you pay a wedding deposit'])
+    const [t1] = await s.run(4); assert.equal(idOf(t1), 't1'); assert.match(t1.text, /near Cookeville was \$18\.50\..*about \$185,/); assert.doesNotMatch(t1.text, /a few days ago/)
+    assert.equal((await s.run(5)).length, 0); assert.deepEqual(subjects(await s.run(48)), ['t2']); assert.deepEqual(subjects(await s.run(96)), ['t3'])
     for (const h of [97, 120, 240, 500]) assert.equal((await s.run(h)).length, 0)
     for (const m of s.mails) { assert.equal(m.reply_to, 'replies@x.com'); assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.match(m.html, /PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']); assert.equal(m.preview, undefined); assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/) }
   } finally { s.end() }
 })
 test('no per-guest price near them: a labeled example. No venue asked for: the catering version', async () => {
-  const s = await shop(); try { await s.person('a', { cats: ['caterers'], vendors: [vendor(2000, 'flat')] }); assert.match((await s.run(4))[0].text, /Say dinner costs \$50/); assert.deepEqual(subjects(await s.run(48)), ['Which catering quote costs less?']) } finally { s.end() }
+  const s = await shop(); try { await s.person('a', { cats: ['caterers'], vendors: [vendor(2000, 'flat')] }); assert.match((await s.run(4))[0].text, /Say dinner costs \$50/); assert.deepEqual(subjects(await s.run(48)), ['t2-catering']) } finally { s.end() }
 })
 test('only people who agreed; the ones from before join only when enrolled by hand', async () => {
   const s = await shop(); try {
@@ -69,7 +73,7 @@ test('a purchase, unsubscribe or stop just before sending cancels a queued email
 test('stopped checkout: found through the browser, one email after a day, then the series carries on', async () => {
   const s = await shop(); try {
     await s.person('a'); await s.order('o1', 'a', 'expired', 1); assert.equal((await s.run(4)).length, 0); assert.equal((await s.run(24)).length, 0)
-    const [r] = await s.run(25); assert.equal(r.subject, 'Still deciding about the budget planner?'); assert.equal((await s.run(50)).length, 0); assert.deepEqual(subjects(await s.run(74)), ['Planning for 120 guests? What would 10 more cost?'])
+    const [r] = await s.run(25); assert.equal(idOf(r), 'r1'); assert.equal((await s.run(50)).length, 0); assert.deepEqual(subjects(await s.run(74)), ['t1'])
   } finally { s.end() }
 })
 test('buyers get no offers: one nudge if the planner is unused, nothing if it is, nothing after a refund', async () => {
@@ -77,7 +81,7 @@ test('buyers get no offers: one nudge if the planner is unused, nothing if it is
     for (const id of ['idle', 'busy', 'back']) await s.person(id)
     await s.own('o1', 'idle', 0); await s.own('o2', 'busy', 0); await s.order('o3', 'back', 'refunded', 0, { refunded: 2700 })
     const w = newWorkspace({ today: '2027-01-11' }); await s.db.query(`insert into plan_workspaces(order_id,data) values('o1',$1),('o2',$2)`, [JSON.stringify(w), JSON.stringify({ ...w, tasks: [{ id: 'x1', label: 'Call venue', due: '', done: false }] })])
-    assert.equal((await s.run(24)).length, 0); const got = await s.run(48); assert.deepEqual(got.map((m) => [m.to[0], m.subject]), [['idle@x.com', 'Start with just one vendor']]); assert.equal((await s.run(120)).length, 0)
+    assert.equal((await s.run(24)).length, 0); const got = await s.run(48); assert.deepEqual(got.map((m) => [m.to[0], idOf(m)]), [['idle@x.com', 'a1']]); assert.equal((await s.run(120)).length, 0)
   } finally { s.end() }
 })
 test('a past wedding date or an old sign-up gets nothing', async () => {
@@ -116,8 +120,8 @@ test('planner buyers: three website emails counted from first use, at the upgrad
   const s = await shop(SELL); try {
     await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1')
     assert.equal((await s.run(1)).length, 0); assert.equal((await s.run(24)).length, 0) // first seen in use at hour 1
-    const [c1] = await s.run(25); assert.equal(c1.subject, "Who's coming to your wedding?"); assert.match(c1.text, /\$27 you already paid comes off, so it's \$52 more/); assert.match(c1.text, /plan\/website\?see=try&utm_source=hwr&utm_medium=email&utm_campaign=website&utm_content=c1/); assert.match(c1.text, /access\?next=\/plan\/website/)
-    assert.deepEqual(subjects(await s.run(73)), ['Two more yeses. Does dinner cost more?']); assert.deepEqual(subjects(await s.run(121)), ['Before you print your invitations'])
+    const [c1] = await s.run(25); assert.equal(idOf(c1), 'c1'); assert.match(c1.text, /\$27 you already paid comes off, so it's \$52 more/); assert.match(c1.text, /plan\/website\?see=try&utm_source=hwr&utm_medium=email&utm_campaign=website&utm_content=c1/); assert.match(c1.text, /access\?next=\/plan\/website/)
+    assert.deepEqual(subjects(await s.run(73)), ['c2']); assert.deepEqual(subjects(await s.run(121)), ['c3'])
     for (const h of [145, 200, 300, 600]) assert.equal((await s.run(h)).length, 0)
     for (const m of s.mails) { assert.doesNotMatch(m.text + m.html, /undefined|NaN|null/); assert.match(m.text, /Unsubscribe: https[\s\S]*PO Box 1/); assert.ok(m.headers['List-Unsubscribe-Post']) }
   } finally { s.end() }
@@ -127,11 +131,11 @@ test('website emails stop: not for sale, not used, already bought, refunded, or 
   const s = await shop(SELL); try {
     for (const id of ['bought', 'back', 'late']) { await s.person(id); await s.own(`o-${id}`, id, 0); await s.uses(`o-${id}`, id === 'late' ? '2028-10-01' : '') }
     await s.run(1); await s.buys('w1', 'bought', 'website', 2); await s.db.query(`update plan_orders set refunded_cents=2700, status='refunded' where id='o-back'`)
-    assert.equal((await s.run(25)).length, 0); assert.deepEqual((await s.run(73)).map((m) => m.to[0]), ['bought@x.com']); assert.equal(s.mails[0].subject, 'Your wedding website starts with two names')
+    assert.equal((await s.run(25)).length, 0); assert.deepEqual((await s.run(73)).map((m) => m.to[0]), ['bought@x.com']); assert.equal(idOf(s.mails[0]), 'w1-new')
   } finally { s.end() }
 })
 test('a wedding under 90 days away gets the other third email', async () => {
-  const s = await shop(SELL); try { await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1', '2027-03-20'); for (const h of [1, 25, 73]) await s.run(h); assert.deepEqual(subjects(await s.run(121)), ['What if the wedding schedule changes?']) } finally { s.end() }
+  const s = await shop(SELL); try { await s.person('a'); await s.own('o1', 'a', 0); await s.uses('o1', '2027-03-20'); for (const h of [1, 25, 73]) await s.run(h); assert.deepEqual(subjects(await s.run(121)), ['c3-soon']) } finally { s.end() }
 })
 test('stopped website checkout: one email with the right price, for new people and planner buyers', async () => {
   const s = await shop(SELL); try {
@@ -150,7 +154,7 @@ test('website owners: one nudge at 48 hours if never published, no offers', asyn
   const s = await shop(SELL); try {
     const site = (id: string, live: Date | null) => s.db.query(`insert into plan_sites(id,order_id,slug,draft,live_at,expires_at) values($1,$2,$1,'{}',$3,$4)`, [`s-${id}`, `w-${id}`, live, at(9000)])
     for (const id of ['none', 'draft', 'live']) { await s.person(id); await s.buys(`w-${id}`, id, 'website', 0) } await site('draft', null); await site('live', at(5))
-    assert.equal((await s.run(47)).length, 0); const got = Object.fromEntries((await s.run(48)).map((m) => [m.to[0], m.subject])); assert.deepEqual(got, { 'none@x.com': 'Your wedding website starts with two names', 'draft@x.com': 'Three things to check before you share your link' })
+    assert.equal((await s.run(47)).length, 0); const got = Object.fromEntries((await s.run(48)).map((m) => [m.to[0], idOf(m)])); assert.deepEqual(got, { 'none@x.com': 'w1-new', 'draft@x.com': 'w1' })
     for (const h of [72, 120, 200]) assert.equal((await s.run(h)).length, 0); assert.doesNotMatch(s.mails.map((m) => m.text).join(), /\$/)
   } finally { s.end() }
 })
@@ -159,9 +163,25 @@ test('launch news: once, only for people who signed up before the website and fi
     await s.person('a'); for (const h of [4, 48, 96, 144, 200]) await s.run(h); assert.equal(s.mails.length, 3) // signed up after the launch
     await s.db.query(`delete from plan_mail`); await s.db.query(`update plan_enrollments set started_at='2026-12-26T06:00:00Z'`)
     for (const [t, h] of [['t1', -200], ['t2', -150], ['t3', -46]] as const) await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,commercial,sent_at) values($1,'a',$2,'a@x.com','sent',true,$3)`, [`${t}:a`, t, at(h)])
-    assert.equal((await s.run(0)).length, 0); const got = await s.run(3); assert.deepEqual(subjects(got), ['New: a wedding website that counts your RSVPs']); assert.match(got[0].text, /It's \$79, one time, with our budget planner included/); assert.equal((await s.run(75)).length, 0)
+    assert.equal((await s.run(0)).length, 0); const got = await s.run(3); assert.deepEqual(subjects(got), ['news']); assert.match(got[0].text, /It's \$79, one time, with our budget planner included/); assert.equal((await s.run(75)).length, 0)
   } finally { s.end() }
 })
 test('a canceled email does not block the series', async () => {
   const s = await shop(); try { await s.person('a'); await s.db.query(`insert into plan_mail(dedupe,customer_id,template,to_email,status,commercial) values('t1:a','a','t1','a@x.com','canceled',true)`); assert.equal((await s.run(4)).length, 1) } finally { s.end() }
 })
+test('subject test: an even split, one body, and opens, clicks, purchases and unsubscribes land on the right version', async () => {
+  const s = await shop(); try {
+    for (let i = 0; i < 6; i++) await s.person(`p${i}`)
+    const got = await s.run(4); assert.equal(got.length, 6)
+    for (const v of SUBJECTS.t1) assert.equal(got.filter((m) => m.subject === v).length, 3, v)
+    const plain = (m: any) => m.text.replace(/utm_content=\S+|unsubscribe\?t=\S+/g, ''); assert.equal(new Set(got.map(plain)).size, 1)
+    const b = got.find((m) => m.subject === SUBJECTS.t1[1]), who = b.to[0].split('@')[0], dot = /api\/plan\/(seen\?m=[\w.-]+)/.exec(b.html)![1], term = /utm_content=t1-b&utm_term=(m\d+)/.exec(b.text)![1]
+    assert.doesNotMatch(b.text, new RegExp(`utm_[^\\s]*${who}`))
+    const r = await s.browser().call('GET', dot); assert.equal(r.headers.get('content-type'), 'image/gif'); await s.browser().call('GET', dot); await s.browser().call('GET', 'seen?m=made.up')
+    const br = s.browser(); for (let i = 0; i < 2; i++) await br.call('POST', 'event', { name: 'landing_view', route: '/plan/budget-planner', attribution: { utm_source: 'hwr', utm_medium: 'email', utm_content: 't1-b', utm_term: term } })
+    await s.own('o1', who, 5); await s.db.query(`update plan_consents set withdrawn_at=$2 where customer_id=$1`, [who, at(6)])
+    const [ra, rb] = await subjectTest(s.db)
+    assert.deepEqual([rb.version, rb.sent, rb.opened, rb.clicked, rb.bought, rb.unsubscribed], ['b', 3, 1, 1, 1, 1]); assert.deepEqual([ra.version, ra.sent, ra.opened, ra.clicked, ra.bought, ra.unsubscribed], ['a', 3, 0, 0, 0, 0])
+  } finally { s.end() }
+})
+test('every subject fits, is a question, and invents nobody', () => { for (const v of Object.values(SUBJECTS).flat()) { assert.ok(v.length <= 66, v); assert.match(v, /\?$/) } assert.equal(new Set(Object.values(SUBJECTS).flat()).size, 28) })

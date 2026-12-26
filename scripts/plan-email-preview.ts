@@ -1,5 +1,5 @@
 // Every sales and service email with made-up details. Writes pictures of each one, or sends them to one address you own.
-// node --env-file=<env> --import tsx scripts/plan-email-preview.ts <folder> [--send you@example.com [7-C1,8-C2]]
+// node --env-file=<env> --import tsx scripts/plan-email-preview.ts <folder> [--send you@example.com [7-C1,8-C2] [b]]
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { config } from '../server/plan/config.js'
@@ -8,7 +8,7 @@ import { mailHtml } from '../server/plan/mailhtml.js'
 import { unsubscribeToken } from '../server/plan/followups.js'
 
 const UP = { due: 5200, paid: 2700 }, NEW = { due: 7900, paid: 0 }
-const [folder, flag, to, only] = process.argv.slice(2), c = config(), unsubscribe = unsubscribeToken(c, 'preview')
+const [folder, flag, to, only, variant = 'a'] = process.argv.slice(2), c = config(), unsubscribe = unsubscribeToken(c, 'preview')
 const T1 = { town: 'Cookeville', guests: 120, perGuest: 18.5, existing: false }
 const ALL: [string, string, Template, object][] = [
   ['1-T1', 'New sign-ups, 4 hours after the budget', 't1', T1], ['1b-T1-existing', 'The 6 who already ticked the box', 't1', { ...T1, existing: true }], ['1c-T1-no-price', 'No per-guest price found near them', 't1', { ...T1, perGuest: null }],
@@ -22,10 +22,10 @@ const ALL: [string, string, Template, object][] = [
 ]
 mkdirSync(folder, { recursive: true })
 for (const [id, who, template, p] of ALL.filter(([id]) => !only || only.split(',').includes(id))) {
-  const { preview, cta, ...m } = render(template, { ...p, unsubscribe }, c), html = mailHtml({ ...m, preview, cta }, c.origin)
+  const { preview, cta, ...m } = render(template, { ...p, unsubscribe, variant }, c), html = mailHtml({ ...m, preview, cta }, c.origin)
   writeFileSync(join(folder, `${id}.html`), html); writeFileSync(join(folder, `${id}.txt`), `Subject: ${m.subject}\nPreview: ${preview ?? ''}\n\n${m.text}`)
   if (flag === '--send' && to) {
-    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `preview-${id}-${new Date().toISOString().slice(0, 16)}` }, body: JSON.stringify({ from: c.mailFrom, to: [to], reply_to: c.supportEmail, subject: `[Preview ${id}: ${who}] ${m.subject}`, text: m.text, html }) })
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${c.mailKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `preview-${id}-${variant}-${new Date().toISOString().slice(0, 16)}` }, body: JSON.stringify({ from: c.mailFrom, to: [to], reply_to: c.supportEmail, subject: `[Preview ${id}: ${who}] ${m.subject}`, text: m.text, html }) })
     console.log(id, r.status); await new Promise((k) => setTimeout(k, 600))
   } else console.log(id, m.subject)
 }

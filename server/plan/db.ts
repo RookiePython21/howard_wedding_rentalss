@@ -79,6 +79,11 @@ alter table plan_budgets add column if not exists result jsonb;
 alter table plan_sessions add column if not exists budget_id text;
 alter table plan_mail add column if not exists provider_id text;
 alter table plan_mail add column if not exists delivery text;
+alter table plan_mail add column if not exists test text;
+alter table plan_mail add column if not exists variant text;
+alter table plan_mail add column if not exists subject text;
+alter table plan_mail add column if not exists opened_at timestamptz;
+create index if not exists plan_events_mail on plan_events((attribution->>'utm_term'));
 create index if not exists plan_mail_provider on plan_mail(provider_id);
 create table if not exists plan_enrollments(
   customer_id text primary key references plan_customers(id), source text not null, started_at timestamptz not null);

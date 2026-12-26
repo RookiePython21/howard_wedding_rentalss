@@ -7,7 +7,14 @@ import type { FindVendors } from './vendors.js'
 import { budgetToken } from './workspaces.js'
 import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
-export interface BudgetDeps { db: Db; config: Config; findVendors: FindVendors | null }
+export interface BudgetDeps {
+  db: Db; config: Config; findVendors: FindVendors | null
+  /** Starts a fresh run for a budget whose searches were cut off. One run cannot outlive its server call. */
+  resume?: (id: string) => Promise<unknown>
+  /** How long one run may search, in milliseconds. */
+  runMs?: number
+}
+export const LATE_MIN = 30 // minutes. After this a budget goes out with what we have, and names what is missing
 export const FRESH_DAYS = 30
 const LEASE = 330 // seconds. A search is stopped at 270, so an older one has died
 const RESERVE = 0.9 // dollars held for each search until its real cost is known. Highest seen on this model: $0.95 with the wider search
@@ -33,22 +40,25 @@ async function claim(d: BudgetDeps, town: string, state: string, cat: Pick): Pro
   })
 }
 
-async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signal: AbortSignal, t0: number): Promise<void> {
+/** True when this run was cut off before the list was settled, so another run must carry on. */
+async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signal: AbortSignal, t0: number): Promise<boolean> {
   for (;;) {
     const c = await claim(d, town, state, cat)
-    if (typeof c === 'string') return
+    if (typeof c === 'string') return false // done, or another run has it, or the daily limit is reached
     const id = key(town, state, cat); let usd = 0
     try {
       const vendors = await d.findVendors!({ town, state, category: cat, signal, onSpend: (n) => { usd += n } })
       await d.db.query(`update plan_town_lists set status='ready', data=$2, attempts=0, lease_until=null, updated_at=now() where id=$1`, [id, JSON.stringify(vendors)])
       await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, usd])
-      return
+      return false
     } catch (e) {
       console.error('plan budget: search failed', cat, String((e as Error).message).slice(0, 200))
       // A stopped search may have cost more than was reported, so the held amount stays if it is higher.
       await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, signal.aborted ? Math.max(usd, held(d)) : usd])
-      await d.db.query(`update plan_town_lists set status=case when attempts>=$2 then 'failed' else 'queued' end, lease_until=null, updated_at=now() where id=$1`, [id, MAX_TRIES])
-      if (signal.aborted || Date.now() - t0 > 90_000) return // the page or the daily job picks it up again
+      // Running out of time is not a failed search, so it does not use up a try.
+      if (signal.aborted) { await d.db.query(`update plan_town_lists set status='queued', attempts=greatest(attempts-1,0), lease_until=null, updated_at=now() where id=$1`, [id]); return true }
+      const left = (await d.db.query(`update plan_town_lists set status=case when attempts>=$2 then 'failed' else 'queued' end, lease_until=null, updated_at=now() where id=$1 returning status`, [id, MAX_TRIES])).rows[0]
+      if (Date.now() - t0 > 90_000) return left.status === 'queued'
     }
   }
 }
@@ -60,12 +70,12 @@ async function finish(d: BudgetDeps, town: string, state: string) {
   const waiting = (await d.db.query(`select id from plan_budgets where status='working' and lower(town)=lower($1) and state=$2`, [town, state])).rows
   for (const { id } of waiting) {
     const dedupe = await d.db.tx(async (q) => {
-      const b = (await q.query(`select b.*, c.email from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1 and b.status='working' for update of b`, [id])).rows[0]
+      const b = (await q.query(`select b.*, c.email, b.created_at < now()-make_interval(mins=>$2) late from plan_budgets b join plan_customers c on c.id=b.customer_id where b.id=$1 and b.status='working' for update of b`, [id, LATE_MIN])).rows[0]
       if (!b) return null
       const lists = await listsFor(q, b), at = (c: string) => lists.find((l) => l.category === c)
-      if (!b.categories.every((c: string) => ['ready', 'failed'].includes(at(c)?.status))) return null
-      if (b.categories.every((c: string) => at(c)!.status === 'failed')) return null // nothing worked: try again tomorrow instead of sending an empty budget
-      const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)!.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
+      if (!b.late && !b.categories.every((c: string) => ['ready', 'failed'].includes(at(c)?.status))) return null
+      if (!b.categories.some((c: string) => at(c)?.status === 'ready')) return null // nothing worked: keep trying instead of sending an empty budget
+      const rows = b.categories.map((c: Pick) => ({ category: c, vendors: at(c)?.status === 'ready' ? (at(c)!.data as Vendor[]) : null }))
       const result: BudgetResult = { town: b.town, state: b.state, guests: b.guests, rows, checkedOn: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) }
       await q.query(`update plan_budgets set status='sent', sent_at=now(), result=$2 where id=$1`, [id, JSON.stringify(result)])
       const key = `budget:${id}`
@@ -78,10 +88,14 @@ async function finish(d: BudgetDeps, town: string, state: string) {
 
 export async function runBudget(d: BudgetDeps, id: string): Promise<void> {
   const b = (await d.db.query(`select * from plan_budgets where id=$1 and status='working'`, [id])).rows[0]
-  if (!b || !d.findVendors) return
-  const t0 = Date.now(), signal = AbortSignal.timeout(270_000)
+  if (!b) return
+  await finish(d, b.town, b.state) // everything may be in already, or the couple has waited long enough
+  if (!d.findVendors || (await d.db.query(`select status from plan_budgets where id=$1`, [id])).rows[0]?.status !== 'working') return
+  const t0 = Date.now(), signal = AbortSignal.timeout(d.runMs ?? 270_000)
   // Each finished list may complete an email, so check after every one.
-  await Promise.all(b.categories.map(async (c: Pick) => { await fill(d, b.town, b.state, c, signal, t0); await finish(d, b.town, b.state) }))
+  const cut = await Promise.all(b.categories.map(async (c: Pick) => { const more = await fill(d, b.town, b.state, c, signal, t0); await finish(d, b.town, b.state); return more }))
+  const now = (await d.db.query(`select status, created_at > now()-make_interval(mins=>$2) young from plan_budgets where id=$1`, [id, LATE_MIN + 10])).rows[0]
+  if (cut.includes(true) && now?.status === 'working' && now.young) await d.resume?.(id)
 }
 
 /** Pass a null session only after checking access another way. */
@@ -99,12 +113,20 @@ export async function latestSummary(d: BudgetDeps, session: string): Promise<{ s
   return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null } : null
 }
 
-/** Daily: finish anything left over, then forget old requests. */
+/** Every scheduled run: pick up anything left over, then forget old requests. */
 export async function budgetUpkeep(d: BudgetDeps): Promise<string[]> {
-  await d.db.query(`update plan_budgets set status='failed' where status='working' and created_at < now()-interval '4 days'`)
   // A buyer who has not opened their planner yet still needs these answers in it.
   await d.db.query(`delete from plan_budgets b where created_at < now()-interval '30 days' and not (created_at > now()-interval '1 year' and exists(select 1 from plan_orders o where o.session_hash=b.session_hash and o.paid_at is not null and o.target<>'venue')
     and not exists(select 1 from plan_workspaces w join plan_orders o on o.id=w.order_id where o.session_hash=b.session_hash))`)
   await d.db.query(`delete from plan_ai_spend where created_at < now()-interval '400 days'`)
-  return (await d.db.query(`select id from plan_budgets where status='working' order by created_at limit 5`)).rows.map((r) => r.id)
+  return (await d.db.query(`select id from plan_budgets where status='working' order by created_at limit 10`)).rows.map((r) => r.id)
+}
+
+/** Tells the owner, once per budget, when a couple has waited over an hour or their email could not be sent. */
+export async function alertLate(d: BudgetDeps): Promise<number> {
+  const rows = (await d.db.query(`select b.id, b.town, b.state, b.created_at, m.status mail from plan_budgets b left join plan_mail m on m.dedupe='budget:'||b.id
+    where b.created_at between now()-interval '30 days' and now()-interval '1 hour' and (b.status='working' or m.status in ('queued','retry','sending','failed')) order by b.created_at limit 20`)).rows
+  let n = 0
+  for (const r of rows) if (await enqueue(d.db, { dedupe: `late:${r.id}`, template: 'late', to: d.config.alertEmail, payload: { id: r.id, town: r.town, state: r.state, asked: new Date(r.created_at).toISOString(), mail: r.mail } })) n++
+  return n
 }

@@ -5,7 +5,7 @@ import { budgetEmail, type BudgetMail } from './budgetmail.js'
 import { longDate } from '../../src/plan/workspace.js'
 import { hasPlan, TIERS, usd, type Tier } from '../../src/plan/catalog.js'
 
-export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'reminder' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
+export type Template = 'receipt' | 'restore' | 'report' | 'budget' | 'late' | 'reminder' | 'free_1' | 'free_2' | 'free_3' | 'kit_1' | 'planner_1' | 'abandoned'
 const COMMERCIAL: Template[] = ['free_1', 'free_2', 'free_3', 'kit_1', 'planner_1', 'abandoned']
 interface Mail { subject: string; text: string; html?: string; attachments?: { filename: string; content: string }[] }
 
@@ -29,6 +29,7 @@ export function render(template: Template, p: Row, c: Config): Mail {
     case 'restore': return { subject: 'Your sign-in link', text: `Use this link to open your files. It works once and expires in 30 minutes.\n\n${link(`/plan/access#token=${p.token}`)}\n\nIf you did not ask for this, you can ignore it.${help}` }
     case 'report': return { subject: 'Your wedding budget report', text: `Your two-page report is attached. Every amount in it is one you entered.\n\nEdit it any time:\n${link('/plan/results')}\n\nWe only used this address to send the report.${help}`, attachments: [{ filename: 'Wedding-Budget-Report.pdf', content: p.pdf }] }
     case 'reminder': return { subject: `Payment due ${longDate(p.due)}: ${p.vendor}`, text: `A payment in your wedding plan is coming up.\n\n${p.vendor}, ${p.label}\n${usd(p.cents)} due ${longDate(p.due)}\n\nThis is the amount and date in your plan. Check it against your contract before you pay.\n\nOpen your plan and mark it paid:\n${link('/plan/my-plan#payments')}\n\nYou switched on payment reminders. Turn them off on the Payments tab.${help}` }
+    case 'late': return { subject: `Late wedding budget: ${p.town}, ${p.state}`, text: `A couple asked for a free budget and does not have it yet.\n\nTown: ${p.town}, ${p.state}\nAsked: ${p.asked}\nRequest: ${p.id}\nProblem: ${p.mail ? `the email is ${p.mail}` : 'the vendor search has not finished'}\n\nThe shop keeps trying. You get one message per request.` }
     case 'budget': return budgetEmail(p as BudgetMail, c.origin, c.supportEmail)
     case 'free_1': return { subject: 'Does the venue price include the chairs?', text: `Before you compare two venues, ask what is inside each price: setup, teardown, chairs, and any food or bar minimum.\n\nHere is a message you can copy:\n"Could you quote ${p.guests ?? 120} guests with chairs, setup and cleanup included? Please separate required fees from refundable deposits."\n\nCompare two sample venues: ${link('/plan/venues')}${foot}` }
     case 'free_2': return { subject: 'How a $4,000 venue became $5,400', text: `In our example, Venue A costs $4,000. Chairs, setup and cleaning add $1,400, so it comes to $5,400.\n\nVenue B costs $5,100 with all three included. On the same terms, it is $300 less.\n\nThe Venue & Budget Kit does this for up to five real quotes. $9, one time: ${link('/plan/venues')}${foot}` }

@@ -11,7 +11,7 @@ import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, type Tier } 
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
 import { openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
 import { cleanDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
-import { budgetStatus, budgetUpkeep, latestSummary, runBudget, type BudgetDeps } from './budgets.js'
+import { alertLate, budgetStatus, budgetUpkeep, latestSummary, runBudget, type BudgetDeps } from './budgets.js'
 import { parseDraft } from '../../src/plan/draft.js'
 
 export interface Deps extends BudgetDeps { background: (work: Promise<unknown>) => void; db: Db; stripe: StripeLike; config: Config; reportPdf: (draft: NonNullable<ReturnType<typeof parseDraft>>) => Promise<Uint8Array> }
@@ -256,7 +256,9 @@ const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch(
 /** Free town budget. Answers at once; the search runs on and the budget goes out by email. */
 async function budget(x: Ctx) {
   const b = await body(x.req, 5000)
-  const town = cleanTown(b.town), email = cleanEmail(b.email), guests = b.guests
+  // People often type the state into the town box: "Statesville, NC".
+  const typed = typeof b.town === 'string' && STATES.includes(b.state) ? b.town.trim().replace(new RegExp(`(,\\s*|\\s+)${b.state}\\.?$`, 'i'), '') : b.town
+  const town = cleanTown(typed), email = cleanEmail(b.email), guests = b.guests
   const categories = Array.isArray(b.categories) ? [...new Set(b.categories.filter(isPick))] : []
   if (!town || !STATES.includes(b.state)) return fail(400, 'town', 'Enter the town and state for your wedding.')
   if (!Number.isInteger(guests) || guests < 1 || guests > 5000) return fail(400, 'guests', 'Enter a guest count from 1 to 5,000.')
@@ -367,19 +369,27 @@ async function unsubscribe(x: Ctx) {
   return page('<h1>You are unsubscribed</h1><p>You will still get receipts and sign-in links.</p>')
 }
 
+const ours = (x: Ctx) => !!x.config.cronSecret && safeEqual(x.req.headers.get('authorization') ?? '', `Bearer ${x.config.cronSecret}`)
+/** The shop calls itself here to carry on with a budget whose searches ran out of time. */
+async function resume(x: Ctx) {
+  if (!ours(x)) return fail(401, 'auth', 'Not allowed')
+  const { id } = await body(x.req, 500)
+  if (typeof id === 'string') startBudget(x, id)
+  return json({ ok: true })
+}
 async function cron(x: Ctx) {
-  const auth = x.req.headers.get('authorization') ?? ''
-  if (!x.config.cronSecret || !safeEqual(auth, `Bearer ${x.config.cronSecret}`)) return fail(401, 'auth', 'Not allowed')
+  if (!ours(x)) return fail(401, 'auth', 'Not allowed')
   const reconciled = await reconcile(x.db, x.stripe, x.config)
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const reminders = await queueReminders(x.db)
   const queued = await queueFollowups(x.db, x.config)
+  const late = await alertLate(x)
   const mail = await drainMail(x.db, x.config)
   for (const id of await budgetUpkeep(x)) startBudget(x, id)
   await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
-  return json({ reconciled, reminders, queued, mail })
+  return json({ reconciled, reminders, queued, late, mail })
 }
 
 async function admin(x: Ctx) {
@@ -394,7 +404,7 @@ async function admin(x: Ctx) {
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
   GET: { me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, cron, admin },
-  POST: { budget, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
+  POST: { budget, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)

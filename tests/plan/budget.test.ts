@@ -82,6 +82,29 @@ test('everything down: nothing is sent, and the next day tries again', async () 
     await s.db.query(`update plan_town_lists set updated_at=now()-interval '21 hours'`); await s.browser().call('GET', 'cron', undefined, { authorization: 'Bearer cron-secret' }); await s.settled(); assert.equal(s.mails.length, 1)
   } finally { s.end() }
 })
+test('searches cut off by the time limit restart by themselves and the whole budget goes out', async () => {
+  let slow = true; const s = await shop(async ({ category, signal }) => { if (slow && category === 'djs') { await new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('search stopped')))) } return data[category] ?? [] })
+  s.deps.runMs = 60; let resumed = 0
+  s.deps.resume = async (id) => { resumed++; slow = resumed < 3; assert.equal((await s.browser().call('POST', 'resume', { id })).status, 401); assert.equal((await s.browser().call('POST', 'resume', { id }, { authorization: 'Bearer cron-secret' })).status, 200) }
+  const wait = setInterval(() => undefined, 20) // the time limit alone does not keep the test running
+  try { await s.browser().call('POST', 'budget', ask); await s.settled(); assert.equal(resumed, 3); assert.equal(s.mails.length, 1); assert.doesNotMatch(s.mails[0].text, /could not finish/) } finally { clearInterval(wait); s.end() }
+})
+test('after 30 minutes the couple gets what is ready; the owner hears about a budget over an hour late, once', async () => {
+  const s = await shop(async ({ category, signal }) => { if (category === 'djs') { await new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('search stopped')))) } return data[category] ?? [] }, { PLAN_ALERT_EMAIL: 'owner@x.com' })
+  s.deps.runMs = 60; const cron = async () => { await s.browser().call('GET', 'cron', undefined, { authorization: 'Bearer cron-secret' }); await s.settled() }
+  const wait = setInterval(() => undefined, 20)
+  try {
+    await s.browser().call('POST', 'budget', ask); await s.settled(); assert.equal(s.mails.length, 0)
+    await s.db.query(`update plan_budgets set created_at=now()-interval '31 minutes'`); await cron(); assert.equal(s.mails.length, 1); assert.match(s.mails[0].text, /DJ: We could not finish this search/)
+    s.deps.findVendors = async () => { throw new Error('down') }
+    await s.browser().call('POST', 'budget', { ...ask, town: 'Elsewhere', email: 'e@x.com' }); await s.settled(); await s.db.query(`update plan_budgets set created_at=now()-interval '2 hours' where status='working'`)
+    await cron(); await cron(); const late = s.mails.slice(1); assert.deepEqual(late.map((m) => m.to[0]), ['owner@x.com']); assert.doesNotMatch(late[0].text, /e@x\.com/)
+  } finally { clearInterval(wait); s.end() }
+})
+test('the state typed into the town box is dropped', async () => {
+  const s = await shop(async ({ category }) => data[category] ?? [])
+  try { for (const [i, t] of ['Springfield, KY', 'Springfield KY', 'Springfield ky'].entries()) await s.browser().call('POST', 'budget', { ...ask, town: t, state: 'KY', email: `t${i}@x.com` }); await s.settled(); assert.equal(s.mails.length, 3); assert.equal(s.calls, 3); assert.deepEqual([...new Set((await s.db.query(`select town from plan_budgets`)).rows.map((r) => r.town))], ['Springfield']) } finally { s.end() }
+})
 test('bad requests and closed shop', async () => {
   const s = await shop(async () => [])
   try {

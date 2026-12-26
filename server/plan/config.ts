@@ -19,6 +19,8 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     mailFrom: env.PLAN_MAIL_FROM ?? '',
     postalAddress: env.PLAN_POSTAL_ADDRESS ?? '',
     supportEmail: env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
+    // Where the shop writes when a couple's free budget is late.
+    alertEmail: env.PLAN_ALERT_EMAIL || env.PLAN_SUPPORT_EMAIL || 'contact@howardweddingrentals.com',
     followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',
     metaPixelId: env.VITE_META_PIXEL_ID ?? '',
     metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',

@@ -1,12 +1,15 @@
 import type { Config } from './config.js'
 import type { Db, Row } from './db.js'
+import { metrics, metricTables } from './metrics.js'
 
-/** Last paid click within 7 days before the first order; upgrades stay with that buyer's first creative. */
-export async function adminReport(db: Db, c: Config, spendCents: Record<string, number> = {}) {
+/** Credit goes to the ad behind the signup, or the last paid click within 7 days for someone who never signed up. Upgrades stay with the buyer's first ad. */
+export async function adminReport(db: Db, c: Config, typed: Record<string, number> = {}) {
   const mode = c.live
+  const read = (await db.query(`select creative, sum(spend_cents)::int cents from plan_ad_spend where creative is not null group by 1`)).rows
+  const spendCents: Record<string, number> = { ...Object.fromEntries(read.map((r) => [r.creative, r.cents])), ...typed }
   const rows = (await db.query(
     `with firsts as (
-       select distinct on (customer_id) customer_id, coalesce(nullif(attribution->>'utm_content',''),'unattributed') creative, coalesce(attribution->>'landing','unknown') route
+       select distinct on (customer_id) customer_id, coalesce(nullif(coalesce(first_touch,attribution)->>'utm_content',''),'unattributed') creative, coalesce(coalesce(first_touch,attribution)->>'landing','unknown') route
        from plan_orders where paid_at is not null and livemode=$1 order by customer_id, paid_at)
      select f.creative, f.route, count(distinct o.customer_id)::int buyers, count(*)::int orders,
        sum(o.subtotal_cents)::int sales, sum(o.refunded_cents)::int refunds, sum(o.fee_cents)::int fees, count(*) filter (where o.fee_cents is null)::int fees_missing,
@@ -30,7 +33,7 @@ export async function adminReport(db: Db, c: Config, spendCents: Record<string, 
   const subjects = await subjectTest(db)
   const downloads = (await db.query(`select file_id, count(*)::int n, max(created_at) last from plan_downloads group by 1 order by 2 desc`)).rows
   const recent = (await db.query(`select id, status, target, prior, subtotal_cents, tax_cents, paid_cents, fee_cents, refunded_cents, created_at, paid_at from plan_orders order by created_at desc limit 50`)).rows
-  return { mode: mode ? 'live' : 'test', generatedAt: new Date().toISOString(), creatives, subjects, funnel, support, mail, downloads, recent }
+  return { mode: mode ? 'live' : 'test', generatedAt: new Date().toISOString(), metrics: await metrics(db, c), creatives, subjects, funnel, support, mail, downloads, recent }
 }
 /** One row per email and subject. A click needs a real browser on our page, so link scanners do not count. */
 export const subjectTest = async (db: Db): Promise<Row[]> => (await db.query(
@@ -46,5 +49,6 @@ const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (ch) => `&#${ch.c
 const table = (title: string, rows: Row[]) => `<h2>${title}</h2>` + (rows.length ? `<div class="w"><table><tr>${Object.keys(rows[0]).map((k) => `<th>${esc(k)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${Object.values(r).map((v) => `<td>${v === null ? 'unavailable' : esc(v instanceof Date ? v.toISOString().slice(0, 16) : typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(2) : v)}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p>None.</p>')
 export const adminPage = (d: Awaited<ReturnType<typeof adminReport>>) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Planning shop</title>
 <style>body{font:15px/1.5 system-ui;margin:24px;color:#193D34;background:#FAF7F0}table{border-collapse:collapse;background:#fff}th,td{border:1px solid #ddd6c6;padding:6px 10px;text-align:left;white-space:nowrap}.w{overflow-x:auto}</style>
-<h1>Planning shop (${d.mode} orders)</h1><p>Money is in cents, before sales tax. Read ${d.generatedAt}. Add ad spend with <code>?spend_A1=120.50&amp;spend_A2=80</code>. Orders come from Stripe, not from Meta's reporting. Upgrades stay with the buyer's first creative.</p>
+<h1>Planning shop (${d.mode} orders)</h1><p>Before sales tax. Read ${d.generatedAt}. Ad spend ${d.metrics.summary.spendReadAt ? `last read from Meta ${new Date(d.metrics.summary.spendReadAt).toISOString()}` : '<strong>has never been read from Meta, so CAC is not right yet</strong>'}. Orders come from Stripe, not from Meta's reporting. Our own test signups and orders are left out of the tables down to "Last stop". Averages move a lot until there are about 30 customers. Signups with tracking blocked count as not from ads, so ad CAC can read a little high.</p>
+${metricTables(d.metrics).map(([t, r]) => table(t, r)).join('')}<h2>Raw tables</h2><p>Money below is in cents and includes our own test orders. Type in spend by hand with <code>?spend_A1=120.50</code>.</p>
 ${table('By creative', d.creatives)}${table('Subject line test', d.subjects)}<p>Clicks and purchases decide a winner. Some mail apps open every email by themselves, so opens run high. A purchase or unsubscribe counts for the last sales email sent before it, purchases for 7 days.</p>${table('Funnel (people per event)', d.funnel)}${table('Needs a person', d.support)}${table('Mail not sent yet', d.mail)}${table('Downloads', d.downloads)}${table('Recent orders', d.recent)}</html>`

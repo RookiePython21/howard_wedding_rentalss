@@ -87,6 +87,16 @@ create index if not exists plan_events_mail on plan_events((attribution->>'utm_t
 create index if not exists plan_mail_provider on plan_mail(provider_id);
 create table if not exists plan_enrollments(
   customer_id text primary key references plan_customers(id), source text not null, started_at timestamptz not null);
+create table if not exists plan_leads(
+  customer_id text primary key references plan_customers(id), session_hash text, how text not null, attribution jsonb not null default '{}',
+  first_seen_at timestamptz, signed_up_at timestamptz not null default now());
+create index if not exists plan_leads_session on plan_leads(session_hash);
+alter table plan_orders add column if not exists lead_id text;
+alter table plan_orders add column if not exists first_touch jsonb;
+create table if not exists plan_ad_spend(
+  day date not null, ad_id text not null, ad_name text, campaign text, creative text, spend_cents int not null, impressions int not null default 0, clicks int not null default 0,
+  read_at timestamptz not null default now(), primary key(day, ad_id));
+create table if not exists plan_marks(name text primary key, at timestamptz not null);
 create table if not exists plan_suppressed(email text primary key, reason text not null, created_at timestamptz not null default now());
 create table if not exists plan_workspaces(
   order_id text primary key references plan_orders(id), data jsonb not null, rev int not null default 1,

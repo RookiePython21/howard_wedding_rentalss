@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BuyButton, Closing, DateInput, Dialog, Faq, NumberField, photo, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
 import { trackFreeBudget } from '../../services/analytics'
-import { api, ApiError, loadDraft, newDraft, saveDraft, track } from '../client'
+import { api, ApiError, attribution, loadDraft, newDraft, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, verdict, type Pick, type Summary } from '../budget'
 import { Numbers, pitch } from '../offer'
 import { NOTICE, NOTICE_VERSION } from '../notice'
@@ -83,7 +83,7 @@ function Intake({ onDone }: { onDone: (s: Summary) => void }) {
     if (meant) { setAsk(true); return stop('', '#email') }
     setBusy(true)
     try {
-      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, notice: NOTICE_VERSION })
+      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: money ? Math.round(money) : null, date: date || null, categories: picks, email, notice: NOTICE_VERSION, attribution: attribution() })
       track('report_complete'); trackFreeBudget()
       if (!loadDraft()) saveDraft({ ...newDraft({ guests, budgetCents: money ? Math.round(money) * 100 : null }), date })
       setJob(r)

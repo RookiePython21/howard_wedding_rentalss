@@ -6,6 +6,7 @@ import { drainMail, enqueue } from './mail.js'
 import type { FindVendors } from './vendors.js'
 import { budgetToken } from './workspaces.js'
 import { sign } from './security.js'
+import { moveLead } from './leads.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
@@ -83,6 +84,7 @@ export async function readdress(d: BudgetDeps, id: string, customerId: string): 
     await q.query(`update plan_budgets set customer_id=$2 where id=$1`, [id, customerId])
     // The wrong address may belong to a stranger, so it leaves the tips list unless it has a budget or order of its own.
     const alone = (await q.query(`select 1 where not exists(select 1 from plan_budgets where customer_id=$1) and not exists(select 1 from plan_orders where customer_id=$1)`, [was.customer_id])).rows.length > 0
+    await moveLead(q, was.customer_id, customerId, alone)
     if (alone) {
       await q.query(`delete from plan_consents where customer_id=$1 and withdrawn_at is null`, [was.customer_id])
       await q.query(`delete from plan_enrollments where customer_id=$1`, [was.customer_id])

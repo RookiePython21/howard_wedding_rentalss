@@ -31,6 +31,9 @@ export function config(env: NodeJS.ProcessEnv = process.env) {
     followupsEnabled: env.PLAN_FOLLOWUPS_ENABLED === 'yes',
     metaPixelId: env.VITE_META_PIXEL_ID ?? '',
     metaCapiToken: env.PLAN_META_CAPI_TOKEN ?? '',
+    // Reads daily ad spend for the CAC numbers. Needs only ads_read. Off until both are set.
+    metaAdsToken: env.PLAN_META_ADS_TOKEN ?? '',
+    metaAdAccount: (env.PLAN_META_AD_ACCOUNT ?? '').replace(/^act_/, ''),
     // Town budgets. Off until a key is set. The dollar cap covers any 24 hours, all visitors together.
     aiKey: env.PLAN_ANTHROPIC_API_KEY ?? '',
     // With a treg token the low-cost search runs. Without one, Claude does its own searching, at about 30 times the price.

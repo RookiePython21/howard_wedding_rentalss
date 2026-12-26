@@ -3,6 +3,7 @@ import type { Config } from './config.js'
 import type { Db, Q, Row } from './db.js'
 import { newId } from './security.js'
 import { enqueue } from './mail.js'
+import { linkOrder } from './leads.js'
 import { CURRENCY, highestTier, isTier, TIERS, type OwnedTier, type Tier } from '../../src/plan/catalog.js'
 
 export type StripeLike = Pick<Stripe, 'checkout' | 'webhooks' | 'charges'>
@@ -58,6 +59,7 @@ export async function applySession(db: Db, stripe: StripeLike, c: Config, sessio
     await q.query(
       `update plan_orders set status='paid', paid_at=now(), customer_id=$2, paid_cents=$3, tax_cents=$4, fee_cents=$5, payment_intent=$6, livemode=$7, review=$8 where id=$1`,
       [o.id, customerId, s.amount_total, tax, bt?.fee ?? null, pi?.id ?? null, s.livemode, dup ? `Duplicate: this email already owned ${before}` : o.review])
+    await linkOrder(q, o.id)
     await q.query(`insert into plan_entitlements(order_id,customer_id,tier,status) values($1,$2,$3,'active') on conflict(order_id) do nothing`, [o.id, customerId, o.target])
     await enqueue(q, { dedupe: `receipt:${o.id}`, template: 'receipt', to: email, customerId, orderId: o.id, payload: { tier: o.target, orderId: o.id, subtotalCents: o.subtotal_cents, taxCents: tax, paidCents: s.amount_total } })
     await q.query(

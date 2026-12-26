@@ -8,6 +8,8 @@ import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, maySend, queueEraseNotices, queu
 import { mailEvent, signedByResend } from './mailevents.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import { adminPage, adminReport } from './admin.js'
+import { isEmail, linkOrder, saveLead } from './leads.js'
+import { syncAdSpend } from './adspend.js'
 import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, WEBSITE_REFUND, type Tier } from '../../src/plan/catalog.js'
 export type { Deps } from './http.js'
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
@@ -97,7 +99,8 @@ async function checkout(x: Ctx) {
   const out = await x.db.tx<Out>(async (q) => {
     // One checkout at a time per person, so two tabs cannot both spend the same credit.
     await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [v!.customerId ?? v!.hash])
-    if (Object.keys(attribution).length) await q.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(attribution)])
+    // Our own email never replaces the ad that first brought this browser.
+    if (Object.keys(attribution).length && !(isEmail(attribution) && v!.attribution?.utm_source)) await q.query(`update plan_sessions set attribution=$2 where id_hash=$1`, [v!.hash, JSON.stringify(attribution)])
     const ents = await entitlements(q, v!)
     const quote = quoteFor(target, ownedTier(ents))
     if (quote.owned) return { res: fail(409, 'already_owned', 'You already have this. Open your files instead.', { quote }) }
@@ -128,6 +131,7 @@ async function checkout(x: Ctx) {
     await q.query(
       `insert into plan_orders(id,customer_id,session_hash,idempotency_key,target,prior,currency,subtotal_cents,status,checkout_params,return_path,attribution) values($1,$2,$3,$4,$5,$6,$7,$8,'creating',$9,$10,$11)`,
       [id, v!.customerId, v!.hash, key, target, quote.prior, CURRENCY, quote.dueCents, JSON.stringify(params), returnPath, JSON.stringify(attribution)])
+    await linkOrder(q, id)
     await q.query(`insert into plan_events(dedupe,name,session_hash,order_id,sku,route,creative,attribution) values($1,'checkout_start',$2,$3,$4,$5,$6,$7)`, [`start:${id}`, v!.hash, id, target, returnPath, attribution.utm_content ?? null, JSON.stringify(attribution)])
     return { o: { id, status: 'creating', checkout_params: JSON.parse(JSON.stringify(params)) }, expire: pending.map((p) => p.checkout_id).filter(Boolean) }
   })
@@ -224,6 +228,8 @@ async function optIn(x: Ctx, b: Record<string, unknown>, customerId: string, ses
   if (r.rows.length) await x.db.query(`insert into plan_events(name,session_hash) values('marketing_opt_in',$1)`, [session])
 }
 
+/** The browser asks not to be tracked. */
+const optedOut = (x: Ctx) => x.req.headers.get('sec-gpc') === '1' || x.req.headers.get('dnt') === '1'
 const budgetsOpen = (x: Ctx) => !!(x.findVendors && x.config.budgetDailyUsd > 0 && x.config.mailKey && x.config.mailFrom)
 const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch((e) => console.error('plan budget: run failed', String((e as Error).message).slice(0, 200))))
 
@@ -250,6 +256,7 @@ async function budget(x: Ctx) {
   await optIn(x, b, customerId, v!.hash)
   await x.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,budget_cents,wedding_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, customerId, v!.hash, town, b.state, guests, JSON.stringify(categories), money === null ? null : money * 100, date || null])
   await x.db.query(`update plan_sessions set budget_id=$2 where id_hash=$1`, [v!.hash, id])
+  await saveLead(x.db, { customerId, session: v!.hash, how: 'budget', clicked: b.attribution, optedOut: optedOut(x) })
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])
   startBudget(x, id)
   return json({ id, total: categories.length }, 200, headers)
@@ -325,6 +332,7 @@ async function report(x: Ctx) {
   const pdf = Buffer.from(await x.reportPdf(draft)).toString('base64')
   const customerId = await upsertCustomer(x.db, email)
   await optIn(x, b, customerId, v!.hash)
+  await saveLead(x.db, { customerId, session: v!.hash, how: 'report', clicked: b.attribution, optedOut: optedOut(x) })
   const dedupe = `report:${newId('r')}`
   await enqueue(x.db, { dedupe, template: 'report', to: email, customerId, payload: { pdf } }) // attachment is erased once sent
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_email',$1)`, [v!.hash])
@@ -336,7 +344,7 @@ const EVENTS = ['landing_view', 'report_start', 'report_complete', 'report_downl
 async function event(x: Ctx) {
   const b = await body(x.req, 5000)
   if (!EVENTS.includes(b.name)) return fail(400, 'event', 'Unknown event')
-  if (x.req.headers.get('sec-gpc') === '1' || x.req.headers.get('dnt') === '1') return json({ ok: true, recorded: false })
+  if (optedOut(x)) return json({ ok: true, recorded: false })
   if (await limited(x.db, 'event', ip(x.req), 200, 3600)) return json({ ok: true, recorded: false })
   const { v, headers } = await viewer(x, true)
   const a = cleanAttribution(b.attribution)
@@ -394,7 +402,9 @@ async function runJobs(x: Ctx) {
   await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase','replies','hosting','partner') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
   await x.db.query(`delete from plan_restore_tokens where expires_at < now() - interval '1 day'`)
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
-  return { reconciled, reminders, queued, late, mail }
+  // Meta being down must not hold up anything above. The dashboard shows when spend was last read.
+  const spend = x.config.metaAdsToken && !(await limited(x.db, 'ad-spend', 'all', 1, 3 * 3600)) ? await syncAdSpend(x.db, x.config).catch((e) => { console.error('plan ad spend: not read', String((e as Error).message).slice(0, 200)); return null }) : null
+  return { reconciled, reminders, queued, late, mail, spend }
 }
 
 async function admin(x: Ctx) {

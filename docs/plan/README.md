@@ -12,7 +12,13 @@ Off by default. With `VITE_PLAN_SHOP` unset, the nav link, the /shop card, the s
 7. Set `PLAN_ORIGIN`, then `PLAN_CHECKOUT_ENABLED=yes`. A live key also needs `PLAN_LIVE_APPROVED=yes`.
 8. Email: `PLAN_RESEND_API_KEY` and `PLAN_MAIL_FROM` on a verified domain (SPF and DKIM). Follow-up emails also need `PLAN_POSTAL_ADDRESS` and `PLAN_FOLLOWUPS_ENABLED=yes`.
 
-The scheduled job retries mail and catches missed webhooks. It runs hourly on Vercel from 14:00 to 23:00 UTC (one daily timer per hour, 8 AM to 5 PM Central in winter), every 15 minutes from GitHub Actions when GitHub starts it, which is often late, and at most every 10 minutes when someone opens a planning page. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Add spend with `?spend_A1=120.50`.
+The scheduled job retries mail and catches missed webhooks. It runs hourly on Vercel from 14:00 to 23:00 UTC (one daily timer per hour, 8 AM to 5 PM Central in winter), every 15 minutes from GitHub Actions when GitHub starts it, which is often late, and at most every 10 minutes when someone opens a planning page. Dashboard: `/api/plan/admin` (any user name, password is the admin token). Type in spend by hand with `?spend_A1=120.50`.
+
+## CAC and days to sale
+- `plan_leads` keeps one row per signup for good: when, and which ad or link brought them. The first source wins. `plan_orders.lead_id` ties an order to that signup, through the paying email, the email link they clicked, this browser, or the budget link. `first_touch` is what found them, `attribution` is the last click before paying.
+- `plan_ad_spend` holds Meta spend per ad per day. The scheduled job reads it at most every 3 hours when `PLAN_META_ADS_TOKEN` (ads_read) and `PLAN_META_AD_ACCOUNT` are set. Only campaigns with "Planning Shop" in the name count, so keep that in the name. Every ad link needs `utm_medium=paid_social` and its own `utm_content`.
+- Numbers: the dashboard, or `scripts/plan-metrics.ts` (`--sync-spend` reads Meta first). Math is in `server/plan/metrics.ts`. Orders and signups from our own addresses are left out.
+- First time: run `plan-migrate.ts` before deploying, then `scripts/plan-leads-backfill.ts` (dry run) and again with `--go` after.
 
 ## Free town budget (/plan/cost)
 The couple gives town, state, guests, picks and email. `POST /api/plan/budget` answers at once, then the search runs in the background (60 to 90 seconds a category, 300 second limit) and one email goes out. For each category: the mean of the posted prices, less $1,000 to plus $1,000, never below the cheapest posted price. Per-guest prices are multiplied by the guest count. No posted price means no range. Math is in `src/plan/budget.ts`, search in `server/plan/vendors.ts`.

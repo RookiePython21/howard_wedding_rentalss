@@ -15,4 +15,5 @@ jobs:
     steps:
       - env:
           SECRET: ${{ secrets.PLAN_CRON_SECRET }}
-        run: curl -fsS --retry 2 -m 120 -o /dev/null -H "Authorization: Bearer $SECRET" https://www.howardweddingrentals.com/api/plan/cron
+        run: |
+          curl -fsS --retry 2 -m 120 -o /dev/null -H "Authorization: Bearer $SECRET" https://www.howardweddingrentals.com/api/plan/cron

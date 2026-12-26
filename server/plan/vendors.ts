@@ -81,6 +81,21 @@ export interface FindVendors {
   reserve?: number
 }
 
+/** When the low-cost lookups are down or out of calls for the day, the dearer search takes over, so nobody waits for a budget. */
+export function withBackup(first: FindVendors, backup: FindVendors, backupReserve = 0.95): FindVendors {
+  const usual = first.reserve
+  const find: FindVendors = async (o) => {
+    try { const r = await first(o); find.reserve = usual; return r } catch (e) {
+      if (o.signal.aborted || !/^no search results/.test(String((e as Error).message))) throw e
+      console.error('plan budget: using the backup search', o.category, String((e as Error).message).slice(0, 80))
+      find.reserve = backupReserve // hold the real price of the next ones, so the daily limit still holds
+      return backup(o)
+    }
+  }
+  find.reserve = usual
+  return find
+}
+
 export function vendorFinder(apiKey: string): FindVendors {
   const client = new Anthropic({ apiKey, maxRetries: 2 })
   return async ({ town, state, category, signal, onSpend }) => {

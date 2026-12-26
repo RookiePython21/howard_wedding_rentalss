@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { digest, prove, usable } from '../../server/plan/localsearch.js'
+import { withBackup, type FindVendors } from '../../server/plan/vendors.js'
 
 const text = 'Ann Lee Photography, Bardstown KY. Weddings from $1,500 for six hours. Full day $2,800. We travel anywhere in Kentucky.'
 const site = { name: 'Ann Lee', text, miles: 12 as number | null, website: 'https://annlee.com/', pages: { 'https://annlee.com/pricing': text } }
@@ -30,4 +31,11 @@ test('the page digest keeps the words around a price and respects its limit', ()
 test('a small amount with no per person unit is shown but never averaged', () => {
   assert.equal(usable('caterers', { low: 16.5, unit: 'total' }), false); assert.equal(usable('caterers', { low: 16.5, unit: 'per_person' }), true)
   assert.equal(usable('djs', { low: 1495, unit: 'total' }), true); assert.equal(usable('djs', { low: 250, unit: 'per_hour' }), false); assert.equal(usable('djs', { low: 900, unit: null }), false)
+})
+test('the backup search answers when every lookup is refused, and holds its own price', async () => {
+  let down = true, used = 0; const o = { town: 'Shreveport', state: 'LA', category: 'venues' as const, signal: new AbortController().signal, onSpend: () => undefined }
+  const first: FindVendors = async () => { if (down) throw new Error('no search results (12 lookups failed)'); return [] }; first.reserve = 0.15
+  const find = withBackup(first, async () => { used++; return [] }); assert.equal(find.reserve, 0.15)
+  await find(o); assert.deepEqual([used, find.reserve], [1, 0.95]); down = false; await find(o); assert.deepEqual([used, find.reserve], [1, 0.15])
+  await assert.rejects(withBackup(async () => { throw new Error('Claude stopped with refusal') }, async () => { used++; return [] })(o)); assert.equal(used, 1)
 })

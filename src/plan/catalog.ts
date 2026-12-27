@@ -16,7 +16,7 @@ export const TIERS: Record<Tier, {
   },
   budget: {
     rank: 2, name: 'Your Wedding, Built to Your Budget', short: 'my plan', totalCents: 2700, route: '/plan/budget-planner',
-    summary: 'A local vendor for each thing you need, inside your number.',
+    summary: 'A local vendor for each thing you need, built around your number.',
     formats: ['Your own wedding plan page, on any phone or computer', 'A copy you can print or save as a PDF', 'A calendar file with your due dates', 'Everything in the Venue & Budget Kit (Excel workbook, tour sheet and emails)'],
   },
   planner: {

@@ -31,11 +31,13 @@ The couple gives town, state, guests, picks and email. `POST /api/plan/budget` a
 
 ## $27 wedding plan (/plan/budget-planner, /plan/my-plan)
 "Your Wedding, Built to Your Budget" (new offer 2026-12-27, same price). One local vendor picked for each thing, inside the couple's number, with backups, a second search for lower prices and an email to each vendor. It opens on the "My wedding" tab. The other tabs are the planner that was sold before.
-- **Never sold unless it fits.** `src/plan/build.ts` works out `fits`, `short`, `nobudget` or `thin` from the free search, and only `fits` shows a price button. The paid plan runs the same code on the same vendors, so the totals match. The checkout API itself does not check this.
+- **Who sees a price (changed 2026-12-27).** `src/plan/build.ts` works out `fits`, `short`, `nobudget` or `thin` from the free search. `fits` and `short` show the $27 button (`sells()` in `gets.ts`). `short` puts the total and the gap in the headline and says we can't promise it closes. `thin` is never sold. `nobudget` only happens for signups from before the budget was required. The checkout API itself does not check any of this. The paid plan runs the same code on the same vendors, so the totals match.
+- The budget is required on the free form (page and server), with five numbers to tap and "Other".
+- A `short` plan: each vendor email asks for that vendor's share of the couple's real number, and when new prices or quotes would bring the total down by $50 or more, the plan offers a "Use the lower prices" button.
 - `thin` means no posted price for a venue or caterer they asked for, fewer than two priced things, or under 60% priced. We try to leave 10% of the budget for tax, tips and fees. Things they will not give up start at a typical local price and are cut last.
 - What she gets, and every claim about her numbers, is worded once in `src/plan/gets.ts` for the pages and the emails.
 - `POST wishes` saves their number, guests and must-keeps on the free budget (`plan_budgets.keep`) and answers with the new offer.
-- The second search runs when a buyer opens the plan (`runMore` in `server/plan/budgets.ts`): lower-price queries, skipping vendors already found, kept per town for 30 days, inside `PLAN_BUDGET_DAILY_USD`. Needs the treg search. New vendors never replace a pick by themselves. To run one by hand: `POST /api/plan/resume` with the cron secret and `{"id":"<budget>","more":true}`.
+- The second search runs when a buyer opens the plan (`runMore` in `server/plan/budgets.ts`): other kinds of local places that tend to cost less, skipping vendors already found; anyone dearer than the usual price is kept only within 40 miles; kept per town for 30 days, inside `PLAN_BUDGET_DAILY_USD`. Needs the treg search. New vendors never replace a pick by themselves. To run one by hand: `POST /api/plan/resume` with the cron secret and `{"id":"<budget>","more":true}`.
 - How many real free budgets fit: `scripts/plan-offer-check.ts` (reads only). Browser tests: `tests/plan/browser/offer.mjs`, or everything with `all.sh`.
 - Checkout picture: `scripts/plan-product-photo.ts <site>`, then publish, then step 4.
 

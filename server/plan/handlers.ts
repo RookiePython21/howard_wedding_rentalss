@@ -242,8 +242,8 @@ async function budget(x: Ctx) {
   const categories = Array.isArray(b.categories) ? [...new Set(b.categories.filter(isPick))] : []
   if (!town || !STATES.includes(b.state)) return fail(400, 'town', 'Enter the town and state for your wedding.')
   if (!Number.isInteger(guests) || guests < 1 || guests > 5000) return fail(400, 'guests', 'Enter a guest count from 1 to 5,000.')
-  const money = b.budget ?? null, date = b.date ? cleanDate(b.date) : ''
-  if (money !== null && (!Number.isInteger(money) || money < 1 || money > 10_000_000)) return fail(400, 'budget', 'Enter your budget in whole dollars, or leave it empty.')
+  const money = b.budget, date = b.date ? cleanDate(b.date) : ''
+  if (!Number.isInteger(money) || money < 1 || money > 10_000_000) return fail(400, 'budget', 'Enter what you hope to spend in total, in whole dollars. Your best guess is fine.')
   if (b.date && !date) return fail(400, 'date', 'Check the wedding date, or leave it empty.')
   if (!categories.length) return fail(400, 'categories', 'Pick at least one thing you need.')
   if (!email) return fail(400, 'email', 'Enter a valid email address.')
@@ -254,7 +254,7 @@ async function budget(x: Ctx) {
   const { v, headers } = await viewer(x, true)
   const customerId = await upsertCustomer(x.db, email), id = newId('bud')
   await optIn(x, b, customerId, v!.hash)
-  await x.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,budget_cents,wedding_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, customerId, v!.hash, town, b.state, guests, JSON.stringify(categories), money === null ? null : money * 100, date || null])
+  await x.db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,budget_cents,wedding_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, customerId, v!.hash, town, b.state, guests, JSON.stringify(categories), money * 100, date || null])
   await x.db.query(`update plan_sessions set budget_id=$2 where id_hash=$1`, [v!.hash, id])
   await saveLead(x.db, { customerId, session: v!.hash, how: 'budget', clicked: b.attribution, optedOut: optedOut(x) })
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])

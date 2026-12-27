@@ -89,7 +89,7 @@ test('a past wedding date or an old sign-up gets nothing', async () => {
 })
 test('the page: the notice signs people up, unsubscribed people stay off, the budget email says so', async () => {
   const s = await shop({ PLAN_BUDGET_DAILY_USD: '50' }); s.deps.findVendors = async () => [vendor(20)] as any
-  const ask = (email: string, x: object = {}) => s.browser().call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, categories: ['caterers'], email, ...x }), consents = async (e: string) => (await s.db.query(`select k.* from plan_consents k join plan_customers c on c.id=k.customer_id where email=$1`, [e])).rows
+  const ask = (email: string, x: object = {}) => s.browser().call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, budget: 5000, categories: ['caterers'], email, ...x }), consents = async (e: string) => (await s.db.query(`select k.* from plan_consents k join plan_customers c on c.id=k.customer_id where email=$1`, [e])).rows
   try {
     await ask('n@x.com', { notice: NOTICE_VERSION }); await ask('cached@x.com'); await ask('wrong@x.com', { notice: 'something' }); await s.settled(); assert.equal((await consents('n@x.com')).length, 1); assert.equal((await consents('cached@x.com')).length + (await consents('wrong@x.com')).length, 0)
     const m = s.mails.find((x) => x.to[0] === 'n@x.com'); assert.match(m.text, /planning tips and offers\.\nUnsubscribe: https/); assert.match(m.html, /Unsubscribe<\/a>/); assert.doesNotMatch(s.mails.find((x) => x.to[0] === 'cached@x.com').text, /Unsubscribe/)

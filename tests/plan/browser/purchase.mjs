@@ -91,7 +91,7 @@ const CARD = ['#cardNumber', 'input[name=number]', 'input[name=cardNumber]', 'in
 async function fitting(t) {
   await t.goto(`${base}/plan/budget-planner`, { waitUntil: 'load' })
   const fits = () => t.evaluate(async () => (await (await fetch('/api/plan/my-budget')).json()).offer?.state === 'fits')
-  if (await fits()) return
+  if (await t.evaluate(async () => (await (await fetch('/api/plan/my-budget')).json()).offer?.state === 'short') || await fits()) return
   await t.evaluate(async (email) => { await fetch('/api/plan/budget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ town: 'Springfield', state: 'KY', guests: 100, budget: 9000, categories: ['venues', 'caterers', 'photographers', 'djs'], email }) }) }, mail('fit'))
   await until(fits, 60000, 'a wedding that fits')
 }
@@ -196,10 +196,10 @@ await Promise.all([
   lane('E', async (t) => {
     const words = (s = 'main') => t.$eval(s, (e) => e.innerText), press = (x) => t.evaluate((v) => [...document.querySelectorAll('main button, main a')].find((e) => e.textContent.trim().startsWith(v)).click(), x), m = mail('e')
     await t.setExtraHTTPHeaders({ 'x-real-ip': `lane-${Date.now()}` }); await t.goto(`${base}/plan/cost`, { waitUntil: 'load' }); await t.waitForSelector('.plan .test')
-    await t.type('#town', 'Springfield'); await t.select('#state', 'KY'); await t.type('#guests input', '100'); await t.type('.duo input', '4000')
+    await t.type('#town', 'Springfield'); await t.select('#state', 'KY'); await t.type('#guests input', '100'); await t.click('#spend .chip:last-child'); await t.waitForSelector('#spend input'); await t.type('#spend input', '4000')
     await t.evaluate(() => { const i = document.querySelector('#wdate'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '2027-10-09'); i.dispatchEvent(new Event('input', { bubbles: true })) })
-    await t.evaluate(() => [...document.querySelectorAll('fieldset input')].slice(1, 4).forEach((c) => c.click())); await t.type('#email', m); await t.click('#build')
-    await t.waitForSelector('#estimate', { timeout: 30000 }); const said = await words('#estimate'), total = (await words('.offer')).match(/they come to (\$[\d,]+)/)[1]; ok(/Over budget by about\s+\$[\d,]+/.test(said), 'free estimate says how far over budget they are')
+    await t.evaluate(() => [...document.querySelectorAll('.picks input')].slice(1, 4).forEach((c) => c.click())); await t.type('#email', m); await t.click('#build')
+    await t.waitForSelector('#estimate', { timeout: 30000 }); const said = await words('#estimate'), total = (await words('.offer')).match(/(?:they come to|closest we found is|got your wedding to) (\$[\d,]+)/)[1]; ok(/Over budget by about\s+\$[\d,]+/.test(said), 'free estimate says how far over budget they are')
     await t.setExtraHTTPHeaders({}); await t.screenshot({ path: `${out}/estimate.png`, fullPage: true })
     await buy(t, 'budget', 2700, m, '$27 planner'); await has(t, 'budget', 'planner includes the kit'); await t.screenshot({ path: `${out}/order-budget.png`, fullPage: true })
     await t.click('#open-plan'); await t.waitForSelector('.tabs'); ok((await words('.bigsum')).startsWith(total), `the plan opens with the same ${total}`)

@@ -16,7 +16,7 @@ async function shop() {
   const rows = async (sql: string) => (await s.db.query(sql)).rows
   return { ...s, mails, search, open: () => open(), rows, end: () => { globalThis.fetch = f } }
 }
-const ask = (b: any, email: string) => b.call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, categories: ['caterers'], email, notice: NOTICE_VERSION })
+const ask = (b: any, email: string) => b.call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, budget: 5000, categories: ['caterers'], email, notice: NOTICE_VERSION })
 const consents = `select c.email from plan_consents k join plan_customers c on c.id=k.customer_id where k.withdrawn_at is null order by 1`
 
 test('a sent budget goes again to the corrected address, and the wrong one leaves the list', async () => {
@@ -45,7 +45,7 @@ test('someone with a budget of their own stays on the list; unsubscribed people 
 })
 test('30 couples on one connection get in; one address still gets 4 a day', async () => {
   const s = await shop(); s.search(false); try {
-    const got: number[] = [], one = (i: number) => s.browser().call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, categories: ['caterers'], email: `p${i}@x.com` }, { 'x-real-ip': '1.2.3.4' }); for (let i = 0; i < 31; i++) got.push((await one(i)).status); await s.settled(); assert.deepEqual([got.filter((x) => x === 200).length, got[30]], [30, 429]); assert.equal(s.mails.length, 30)
+    const got: number[] = [], one = (i: number) => s.browser().call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, budget: 5000, categories: ['caterers'], email: `p${i}@x.com` }, { 'x-real-ip': '1.2.3.4' }); for (let i = 0; i < 31; i++) got.push((await one(i)).status); await s.settled(); assert.deepEqual([got.filter((x) => x === 200).length, got[30]], [30, 429]); assert.equal(s.mails.length, 30)
   } finally { s.end() }
   const t = await shop(); t.search(false); try { const got: number[] = []; for (let i = 0; i < 5; i++) got.push((await ask(t.browser(), 'same@x.com')).status); await t.settled(); assert.deepEqual(got, [200, 200, 200, 200, 429]) } finally { t.end() }
 })

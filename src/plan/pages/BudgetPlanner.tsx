@@ -15,7 +15,7 @@ const sample = () => buildWedding(withKeep(startPlan(sampleFound(), 'sample', '2
 const Sticky = ({ l }: { l: Latest | null }) => { const { me } = usePlan(); return <>{stickyFor(l?.offer ?? null, me.quotes.budget.owned)}</> }
 const STEPS: [string, string][] = [
   ['We check your number, free', 'You tell us your town, your guests, what you need and what you hope to spend. We read the prices local vendors post online.'],
-  ['We build your wedding to fit', 'We pick one vendor for each thing. What you won’t give up stays, and we save on the rest. If it can’t fit, we say so and you don’t pay.'],
+  ['We build your wedding to fit', 'We pick one vendor for each thing. What you won’t give up stays, and we save on the rest. If local prices run over, we show you by how much before you pay.'],
   ['You email them and book', 'Copy each email and send it. Type in what they quote you, and your total updates. If one is booked, swap in a backup.'],
 ]
 export default function BudgetPlanner() {
@@ -24,14 +24,14 @@ export default function BudgetPlanner() {
   // The search may still be running when someone comes straight here.
   useEffect(() => { if (l?.status !== 'working' || !l.id) return; const t = setInterval(() => { void api<Latest>('my-budget').then(setL).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [l?.status, l?.id])
   const o = l?.offer ?? null
-  return <Shell title="Your Whole Wedding, Built to Fit Your Budget" description="We pick a local vendor for each thing you need, inside your number. Prices, phone numbers, backups and emails ready to send. Check free first. $27 only if it fits." sticky={sticky}>
+  return <Shell title="Your Whole Wedding, Built to Fit Your Budget" description="We pick a local vendor for each thing you need, built around your number. Prices, phone numbers, backups and emails ready to send. Check free first, then $27, one time." sticky={sticky}>
     <OfferHero l={l} onSaved={saved}>{l?.status === 'working' && <p className="note" role="status" style={{ marginTop: 12 }}>We’re still checking prices near you. This page updates when we’re done.</p>}{note && <p className="note" style={{ marginTop: 12 }}>{note}</p>}</OfferHero>
     <section id="see"><div className="wrap planner"><h2>This is what opens when you buy</h2><p>Try it. Swap a vendor and watch the total. This couple and these vendors are made up. Yours are real and near your town.</p><div className="stack"><Wedding w={w} set={setW} demo /></div></div></section>
     <section><div className="wrap"><h2>How it works</h2><ol className="steps">{STEPS.map(([t, x]) => <li key={t}><h3>{t}</h3><p>{x}</p></li>)}</ol></div></section>
     <section><div className="wrap cols e"><div><h2>Everything you get</h2><div className="stack">{GETS.map(([t, x]) => <div key={t}><h3>{t}</h3><p style={{ margin: 0 }}>{x}</p></div>)}</div></div><PurchaseBox tier="budget" action={<MainCta o={o} />} /></div></section>
-    <Faq items={[['What if you can’t build it for my number?', 'Then you don’t pay. We check before we show you the button. We also tell you what guest count would fit.'], ['Are these prices quotes?', 'No. They’re prices vendors post on their own websites. Many are starting prices, and tax, tips and fees are often extra. Each email asks the vendor for the full price, so you know before you book.'],
-      ['I already got your free list. What’s different?', 'The free list shows up to five vendors for each thing and the average price. The plan picks one of each so the total fits, lines up backups, searches again for lower prices, and writes your emails.'], ['Will the vendors be free on my date?', 'We can’t know until you ask. That’s why you get backups, and an email that asks about your date first.'],
+    <Faq items={[['What if you can’t build it for my number?', 'We tell you before you pay. You see the closest total we found and how far over it is. If you still want the plan, we search again for lower prices, and each email asks the vendor what they can do for your budget. We can’t promise it gets all the way down. If too few vendors near you post prices, we don’t sell you a plan at all.'], ['Are these prices quotes?', 'No. They’re prices vendors post on their own websites. Many are starting prices, and tax, tips and fees are often extra. Each email asks the vendor for the full price, so you know before you book.'],
+      ['I already got your free list. What’s different?', 'The free list shows up to five vendors for each thing and the average price. The plan picks one of each to fit your number, lines up backups, searches again for lower prices, and writes your emails.'], ['Will the vendors be free on my date?', 'We can’t know until you ask. That’s why you get backups, and an email that asks about your date first.'],
       ['What if nobody near me posts prices?', <>We tell you before you pay. <Link to="/plan/cost">The free check</Link> shows what we found.</>], ['Can my partner use it?', 'Yes. They can sign in with the email you used at checkout.'], ['Do I need Excel?', 'Not for your plan. It opens on your phone or computer. The venue workbook that comes with it needs Excel.']]} />
-    <Closing bg="bride" title={<>See the wedding <em>you can afford</em></>} text="The check is free. You pay only if your wedding fits."><MainCta o={o} /></Closing>
+    <Closing bg="bride" title={<>See the wedding <em>you can afford</em></>} text="The check is free. You see your total before you pay."><MainCta o={o} /></Closing>
   </Shell>
 }

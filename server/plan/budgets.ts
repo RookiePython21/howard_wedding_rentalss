@@ -9,7 +9,7 @@ import { sign } from './security.js'
 import { moveLead } from './leads.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import type { Offer } from '../../src/plan/build.js'
-import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
+import { summarize, vendorCost, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
 export interface BudgetDeps {
   db: Db; config: Config; findVendors: FindVendors | null
@@ -51,8 +51,8 @@ async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signa
     const id = listKey(town, state, cat, more); let usd = 0
     try {
       // The second round skips everyone the free list already has.
-      const skip = more ? (((await d.db.query(`select data from plan_town_lists where id=$1`, [listKey(town, state, cat)])).rows[0]?.data ?? []) as Vendor[]).map((v) => v.website) : undefined
-      const vendors = await d.findVendors!({ town, state, category: cat, signal, ...(skip ? { skip } : {}), onSpend: (n) => { usd += n } })
+      const known = more ? (((await d.db.query(`select data from plan_town_lists where id=$1`, [listKey(town, state, cat)])).rows[0]?.data ?? []) as Vendor[]) : null, costs = (known ?? []).map((v) => vendorCost(v, 100)).filter((n): n is number => n !== null)
+      const vendors = await d.findVendors!({ town, state, category: cat, signal, ...(known ? { skip: known.map((v) => v.website), usual: costs.length ? costs.reduce((a, n) => a + n, 0) / costs.length : null } : {}), onSpend: (n) => { usd += n } })
       await d.db.query(`update plan_town_lists set status='ready', data=$2, attempts=0, lease_until=null, updated_at=now() where id=$1`, [id, JSON.stringify(vendors)])
       await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, usd])
       return false

@@ -4,7 +4,7 @@ import { mailHtml } from './mailhtml.js'
 import { budgetEmail, type BudgetMail } from './budgetmail.js'
 import { longDate } from '../../src/plan/workspace.js'
 import { SUBJECTS, testOf, type Arm } from '../../src/plan/subjects.js'
-import { say } from '../../src/plan/gets.js'
+import { say, sells } from '../../src/plan/gets.js'
 import type { Offer } from '../../src/plan/build.js'
 import { sign } from './security.js'
 import { hasPlan, TIERS, usd, WEBSITE_REFUND, type Tier } from '../../src/plan/catalog.js'
@@ -28,9 +28,9 @@ export function render(template: Template, p: Row, c: Config): Mail {
   const arm: Arm = p.variant === 'b' ? 'b' : 'a', test = testOf(template, p), subject = test ? SUBJECTS[test][arm === 'b' ? 1 : 0] : ''
   const utm = (campaign: string, step: string) => `utm_source=hwr&utm_medium=email&utm_campaign=${campaign}&utm_content=${step}-${arm}${p.mail ? `&utm_term=m${p.mail}` : ''}`
   const promo = (step: string) => link(`/plan/budget-planner?${utm('planner', step)}${p.token ? `#b=${p.token}` : ''}`)
-  // The last part of each sales email: what we can say about their own numbers. Only a wedding that fits is offered for money.
-  const o = (p.offer ?? null) as Offer | null, mine = say(o), fits = o?.state === 'fits'
-  const close = (step: string) => `${mine.title.join(' ')} ${mine.text}${mine.notes.length ? ` ${mine.notes.join(' ')}` : ''}${fits ? `\n\nFor $27, one time, you see who they are. You get each vendor's price, phone number and website, backups, a second search for lower prices, and an email to each one, already written.` : ''}\n\n${mine.cta}:\n${promo(step)}`
+  // The last part of each sales email: what we can say about their own numbers. A wedding we could not price is never offered for money.
+  const o = (p.offer ?? null) as Offer | null, mine = say(o), sold = sells(o)
+  const close = (step: string) => `${mine.title.join(' ')} ${mine.text}${mine.help ? ` ${mine.help}` : ''}${mine.notes.length ? ` ${mine.notes.join(' ')}` : ''}${sold ? `\n\nFor $27, one time, you see who they are. You get each vendor's price, phone number and website, backups, a second search for lower prices, and an email to each one, already written.` : ''}\n\n${mine.cta}:\n${promo(step)}`
   const foot = `\n\nThe Howard Wedding Rentals team\n\nYou're getting planning tips and offers because you asked us for a free wedding budget.\nUnsubscribe: ${link(`/api/plan/unsubscribe?t=${p.unsubscribe}`)}\nHoward Wedding Rentals, ${c.postalAddress}`
   // The website emails. `due` and `paid` are cents, worked out from what this person owns just before sending.
   const site = (step: string) => link(`/plan/website?${utm('website', step)}`)

@@ -76,7 +76,7 @@ export function settle(v: Named, k: Check | undefined, siteText: string): Vendor
 type Named = { name: string; town: string; state: string; website: string }
 
 export interface FindVendors {
-  (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void; /** Set for the second search, for lower prices: websites we already have. */ skip?: string[] }): Promise<Vendor[]>
+  (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void; /** Set for the second search, for lower prices: websites we already have. */ skip?: string[]; /** With `skip`: the usual price for 100 guests among the vendors we already have. */ usual?: number | null }): Promise<Vendor[]>
   /** True when it can do that second search. */
   second?: boolean
   /** Dollars to hold per search until its real cost is known. */

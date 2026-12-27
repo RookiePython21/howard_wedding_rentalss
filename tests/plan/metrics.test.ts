@@ -12,7 +12,7 @@ async function shop(env: Record<string, string> = {}) {
   const s = await setup({ PLAN_BUDGET_DAILY_USD: '50', PLAN_RESEND_API_KEY: 'k', PLAN_MAIL_FROM: 'HWR <a@b.c>', PLAN_REPLY_TO: 'own.er@gmail.com', ...env }), f = globalThis.fetch
   globalThis.fetch = (async () => new Response(JSON.stringify({ id: 'm1' }))) as any
   s.deps.findVendors = (async () => []) as any
-  const ask = async (b: any, email: string, attribution?: any, headers = {}) => { const r = await b.call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, categories: ['caterers'], email, notice: NOTICE_VERSION, attribution }, headers); assert.equal(r.status, 200); await s.settled(); return r.body.id as string }
+  const ask = async (b: any, email: string, attribution?: any, headers = {}) => { const r = await b.call('POST', 'budget', { town: 'Salem', state: 'IL', guests: 50, budget: 5000, categories: ['caterers'], email, notice: NOTICE_VERSION, attribution }, headers); assert.equal(r.status, 200); await s.settled(); return r.body.id as string }
   const rows = async (sql: string) => (await s.db.query(sql)).rows
   const lead = async (email: string) => (await s.db.query(`select l.* from plan_leads l join plan_customers c on c.id=l.customer_id where c.email=$1`, [email])).rows[0]
   const order = async (id: string) => (await s.db.query(`select * from plan_orders where id=$1`, [id])).rows[0]

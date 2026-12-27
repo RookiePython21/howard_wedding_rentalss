@@ -8,7 +8,7 @@ import { settle, type FindVendors } from '../../server/plan/vendors.js'
 
 const data = JSON.parse(readFileSync('tests/plan/vendors.fixture.json', 'utf8')) as Record<string, Vendor[]> // names made up, prices as really posted
 const flat = (...n: (number | null)[]) => n.map((low) => ({ low, high: null, unit: 'flat' }) as Vendor)
-const ask = { town: 'Springfield', state: 'KY', guests: 100, categories: ['caterers', 'photographers', 'djs'], email: 'c@x.com' }
+const ask = { town: 'Springfield', state: 'KY', guests: 100, budget: 20000, categories: ['caterers', 'photographers', 'djs'], email: 'c@x.com' }
 
 test('range is the mean less $1,000 to plus $1,000', () => {
   assert.deepEqual(budgetRow(flat(1000, 5000, 6000), 50), { mean: 4000, low: 3000, high: 5000, priced: 3 })
@@ -110,7 +110,7 @@ test('the state typed into the town box is dropped', async () => {
 test('bad requests and closed shop', async () => {
   const s = await shop(async () => [])
   try {
-    for (const [k, v] of [['town', '<script>'], ['state', 'ZZ'], ['guests', 0], ['guests', '100'], ['categories', ['toString']], ['email', 'nope']] as const) assert.equal((await s.browser().call('POST', 'budget', { ...ask, [k]: v })).status, 400, `${k} ${v}`)
+    for (const [k, v] of [['town', '<script>'], ['state', 'ZZ'], ['guests', 0], ['guests', '100'], ['budget', null], ['budget', undefined], ['budget', '5000'], ['categories', ['toString']], ['email', 'nope']] as const) assert.equal((await s.browser().call('POST', 'budget', { ...ask, [k]: v })).status, 400, `${k} ${v}`)
     s.deps.findVendors = null; assert.equal((await s.browser().call('POST', 'budget', ask)).status, 503); assert.equal((await s.browser().call('GET', 'me')).body.budgetsOpen, false)
   } finally { s.end() }
 })

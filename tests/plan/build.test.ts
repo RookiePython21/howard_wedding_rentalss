@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs'
 import { setup } from './helpers.js'
 import { backups, buildWedding, offerFor, offerOf, startPlan, swapTo, withKeep } from '../../src/plan/build.js'
 import { addResult, message, optionCost, parseWorkspace, totals, type Workspace } from '../../src/plan/workspace.js'
-import { say } from '../../src/plan/gets.js'
+import { say, sells } from '../../src/plan/gets.js'
+import { cheaper } from '../../server/plan/localsearch.js'
 import { used } from '../../server/plan/followups.js'
 import { vendorCost, type BudgetResult, type Pick, type Vendor } from '../../src/plan/budget.js'
 
@@ -72,7 +73,7 @@ test('free check to paid plan: the total shown before paying is the total that o
 })
 test('changing the number, the guests and the must-keeps before paying is free, checked and private', async () => {
   const s = await shop(); try {
-    const b = s.browser(); await b.call('POST', 'budget', { ...ask, budget: null }); await s.settled(); assert.equal((await b.call('GET', 'my-budget')).body.offer.state, 'nobudget')
+    const b = s.browser(); await b.call('POST', 'budget', ask); await s.settled(); await s.db.query('update plan_budgets set budget_cents=null') /* a signup from before the number was required */; assert.equal((await b.call('GET', 'my-budget')).body.offer.state, 'nobudget')
     assert.equal((await b.call('POST', 'wishes', { budget: 3000 })).body.offer.state, 'short'); const r = (await b.call('POST', 'wishes', { budget: 9000, guests: 60, keep: ['djs', 'nope'] })).body; assert.equal(r.offer.state, 'fits'); assert.equal(r.offer.guests, 60); assert.equal(r.summary.guests, 60); assert.deepEqual(r.offer.keep, ['djs'])
     for (const bad of [{ budget: -1 }, { budget: 1.5 }, { guests: 0 }, { guests: 'x' }]) assert.equal((await b.call('POST', 'wishes', bad)).status, 400)
     assert.equal((await s.browser().call('POST', 'wishes', { budget: 5000 })).status, 404)
@@ -87,8 +88,23 @@ test('an erased plan stays empty and vendors typed in by hand are never picked f
   } finally { s.end() }
 })
 test('the pitch never says more than the numbers do', () => {
-  const at = (rows: Record<string, (number | null)[]>, n: number | null) => { const s = say(offerOf(result(rows, n), [])); return [...s.title, s.text, ...s.notes, s.cta].join(' ') }
+  const at = (rows: Record<string, (number | null)[]>, n: number | null) => { const s = say(offerOf(result(rows, n), [])); return [...s.title, s.text, s.help ?? '', ...s.notes, s.cta].join(' ') }
   assert.match(at(FULL, 12000), /Your \$12,000 wedding is possible\. We built it\./); assert.match(at({ ...FULL, florists: [null] }, 12000), /We built most of it.*flowers.*not in the total.*for that, plus tax/)
   assert.doesNotMatch(at(FULL, 7000), /possible/); assert.match(at(FULL, 7000), /could put you over/)
-  for (const x of [at(FULL, 3000), at(FULL, null), at({ ...FULL, venues: [null] }, 12000), at({ djs: [900] }, 9000)]) assert.doesNotMatch(x, /\$27|possible|built it/); assert.equal(offerOf(result({ venues: [3000], caterers: [20], djs: [null], cakes: [null] }, 9000), []).state, 'thin')
+  const tight = at(FULL, 3000); assert.match(tight, /closest we found is \$[\d,]+\. That’s \$[\d,]+ over your number/); assert.match(tight, /can’t promise it gets to \$3,000/); assert.match(tight, /\$27/); assert.doesNotMatch(tight, /possible|built it/)
+  const [got, gap] = [...tight.matchAll(/\$([\d,]+)/g)].map((m) => +m[1].replace(',', '')); assert.equal(got - gap, 3000, 'the gap is the real difference')
+  for (const x of [at(FULL, null), at({ ...FULL, venues: [null] }, 12000), at({ djs: [900] }, 9000)]) assert.doesNotMatch(x, /\$27|possible|built it/); assert.equal(offerOf(result({ venues: [3000], caterers: [20], djs: [null], cakes: [null] }, 9000), []).state, 'thin')
+})
+test('who sees a price: everyone we can price, and nobody we cannot', () => {
+  const st = (rows: Record<string, (number | null)[]>, n: number | null) => sells(offerOf(result(rows, n), []))
+  assert.deepEqual([st(FULL, 12000), st(FULL, 3000), st(FULL, null), st({ ...FULL, venues: [null] }, 12000), sells(null)], [true, true, false, false, false])
+})
+test('over budget: each vendor email asks for a price that adds up to their number', () => {
+  const w = buildWedding(startPlan(result(FULL, 3000), 'x', '2026-12-27')), picks = chosen(w), t = totals(w); assert.ok(t.estimated > 300000)
+  const asks = picks.map((o) => +message('first', w, o, true).body.match(/keep this to about \$([\d,]+), with/)![1].replace(',', '')); assert.ok(Math.abs(asks.reduce((a, n) => a + n, 0) - 3000) <= 15 * asks.length, String(asks))
+  const fits = buildWedding(startPlan(result(FULL, 12000), 'x', '2026-12-27')); assert.match(message('first', fits, chosen(fits)[0], true).body, /Our limit for this is about/)
+})
+test('second search: cheaper vendors come first, and a dearer one counts only if it is close', () => {
+  const r = (low: number, miles: number | null, x = {}) => ({ read: { fits: true, low, high: null, unit: 'total', miles, ...x } as any }), got = cheaper([r(2500, 80), r(2600, 20), r(900, 70), r(1500, null), r(700, 10, { fits: false }), r(3000, null)], 'photographers', 2000).map((x) => x.read.low)
+  assert.deepEqual(got, [900, 1500, 2600]); assert.equal(cheaper([r(2500, 80)], 'photographers', null).length, 1)
 })

@@ -15,9 +15,10 @@ const phone = (d: string) => (/^\d{10}$/.test(d) ? `(${d.slice(0, 3)}) ${d.slice
 /** The built wedding as a short list. Used on the offer, where the vendors' names come with the plan. */
 export function PlanCard({ o, sample }: { o: Offer; sample?: boolean }) {
   return <div className="sheet built"><p className="tag">{sample ? 'Example: a made-up couple' : 'Built from posted prices near you'}</p>
-    <h2>{sample ? `Their ${money(o.budget!)} wedding` : `Your ${money(o.budget!)} wedding`}</h2>
+    <h2>{sample ? `Their ${money(o.budget!)} wedding` : o.state === 'short' ? 'The closest we found' : `Your ${money(o.budget!)} wedding`}</h2>
     <ul className="picksum">{o.lines.map((l) => <li key={l.cat}><span>{l.label}{l.kept && <em>{sample ? 'They kept this' : 'You kept this'}</em>}</span><strong>{money(l.cents)}</strong></li>)}</ul>
     <div className="sum"><span>Total</span><strong>{money(o.total)}</strong></div>
+    {o.state === 'short' && <div className="sum gap"><span>Over your {money(o.budget!)}</span><strong>{money(o.total - o.budget!)}</strong></div>}
     <p className="hint">{o.budget! > o.total ? `${money(o.budget! - o.total)} left for ${o.missing.length ? `${list(o.missing.map((x) => (x === 'DJ' ? x : x.toLowerCase())))}, plus ` : ''}tax, tips and fees. ` : ''}{sample ? 'Your plan uses real vendors near your town.' : `One vendor is picked for each. ${o.backups ? `${o.backups} of them ${o.backups === 1 ? 'has' : 'have'} a backup ready.` : 'We’ll look for backups in the second search.'}`}</p></div>
 }
 
@@ -58,7 +59,7 @@ function Change({ w, set }: { w: Workspace; set: (w: Workspace) => void }) {
   const [money, setMoney] = useState(w.budgetCents === null ? null : w.budgetCents / 100), [guests, setGuests] = useState<number | null>(w.guests), [keep, setKeep] = useState(w.cats.filter((c) => c.on && c.priority === 'must').map((c) => c.id)), [said, setSaid] = useState('')
   const go = () => {
     const n = withKeep({ ...w, budgetCents: money === null ? null : Math.round(money * 100), guests: guests || w.guests }, keep), built = buildWedding(n), s = say(offerFor(n, []))
-    set(built); setSaid(n.budgetCents !== null && totals(built).estimated > n.budgetCents ? `${s.title[0]} ${s.notes.join(' ')}` : 'Done. Your plan is built around your new answers.')
+    set(built); setSaid(n.budgetCents !== null && totals(built).estimated > n.budgetCents ? `${s.title.join(' ')} ${s.notes.join(' ')}` : 'Done. Your plan is built around your new answers.')
   }
   return <div className="card"><h2>Change something? Build it again</h2><div className="grid2"><NumberField label="Your number" money value={money} onChange={setMoney} /><NumberField label="Guests" value={guests} max={5000} onChange={setGuests} /></div>
     <Keep cats={active(w).filter((c) => !isBooked(w, c.id))} keep={keep} onKeep={setKeep} /><button className="btn" onClick={go}>Build it again</button><p role="status" style={{ margin: said ? '14px 0 0' : 0 }}>{said}</p><p className="hint" style={{ margin: '10px 0 0' }}>This picks vendors again. Anyone you booked stays.</p></div>
@@ -68,10 +69,13 @@ export const Keep = <T extends string>({ cats, keep, onKeep }: { cats: { id: T; 
 export function Wedding({ w, set, demo, more }: { w: Workspace; set: (w: Workspace) => void; demo?: boolean; more?: boolean }) {
   const t = totals(w), over = t.left !== null && t.left < 0, cats = active(w), asked = cats.filter((c) => w.options.some((o) => o.cat === c.id && w.edits[`asked-${o.id}`]?.done)).length, missing = t.missing.map((c) => (c.label === 'DJ' ? c.label : c.label.toLowerCase()))
   if (!w.options.length) return <div className="card"><h2>We need your vendors first</h2><p>Run the free search with your town, your number and what you need. Then we build your wedding here.</p><Link className="btn" to="/plan/cost">Run the free search</Link></div>
+  // Lower prices from the second search, or from quotes, are offered and never swapped in by themselves.
+  const better = over && !demo ? buildWedding(w) : null, saves = better ? t.estimated - totals(better).estimated : 0
   return <><div className={`card total${over ? ' over' : ''}`}><p className="tag">{demo ? 'Their wedding' : 'Your wedding'}</p><p className="bigsum">{money(t.estimated)}{w.budgetCents !== null && <small> of {money(w.budgetCents)}</small>}</p>
-      <p>{t.left === null ? 'Add your number below and we’ll build to it.' : over ? `That’s ${money(-t.left)} over. Swap a vendor, or build it again below.` : `${money(t.left)} left for ${missing.length ? `${list(missing)}, plus ` : ''}tax, tips and fees.`}{missing.length ? ` This leaves out ${list(missing)}, because we found no posted price.` : ''}</p>
+      <p>{t.left === null ? 'Add your number below and we’ll build to it.' : over ? `That’s ${money(-t.left)} over. Send the emails first: each one asks the vendor for a price closer to your budget.` : `${money(t.left)} left for ${missing.length ? `${list(missing)}, plus ` : ''}tax, tips and fees.`}{missing.length ? ` This leaves out ${list(missing)}, because we found no posted price.` : ''}</p>
       <p className="hint">These are prices vendors post online, not quotes. Ask each one before you book.{!demo && asked ? ` You’ve copied ${asked} of ${cats.length} emails.` : ''}</p></div>
     {more && <p className="note" role="status">We’re searching again for lower prices. It takes a few minutes. New vendors show up as backups and choices below, and your picks stay as they are.</p>}
+    {better && saves >= 50_00 && <div className="note"><p>We can get your total down by <strong>{money(saves)}</strong> with the prices in your plan now.</p><button className="btn" onClick={() => set(better)}>Use the lower prices</button></div>}
     <div className="things">{cats.map((c) => <Thing key={c.id} w={w} set={set} cat={c.id} demo={demo} />)}</div>
     {!demo && <Change key={w.guests + ':' + w.budgetCents} w={w} set={set} />}</>
 }

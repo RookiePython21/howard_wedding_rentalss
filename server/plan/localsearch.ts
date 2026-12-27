@@ -93,8 +93,9 @@ export function prove(v: { name: string; text: string; miles: number | null; web
     covers: ok ? r.covers : null, page: ok ? (r.page && publicUrl(r.page) && host(r.page) === host(v.website) ? r.page : v.website) : null }
 }
 
-/** Vendors with a price first, then the ones close by, then the best reviewed. */
-const order = <T extends { read: Read; f: Found }>(xs: T[]) => xs.filter((x) => x.read.fits).sort((a, b) => +!!b.read.price - +!!a.read.price || +((b.read.miles ?? 99) <= 50) - +((a.read.miles ?? 99) <= 50) || b.f.score - a.f.score)
+const each = (r: Read) => ((r.low! + (r.high ?? r.low!)) / 2) * (r.unit === 'per_person' ? 100 : 1)
+/** The second search keeps only vendors with a usable price, lowest first. The first one puts vendors with a price first, then the ones close by, then the best reviewed. */
+const order = <T extends { read: Read; f: Found }>(xs: T[], cheap?: Pick) => cheap ? xs.filter((x) => x.read.fits && usable(cheap, x.read)).sort((a, b) => each(a.read) - each(b.read)) : xs.filter((x) => x.read.fits).sort((a, b) => +!!b.read.price - +!!a.read.price || +((b.read.miles ?? 99) <= 50) - +((a.read.miles ?? 99) <= 50) || b.f.score - a.f.score)
 
 /** One treg call: the answer and what it cost. */
 export type Lookup = (id: string, body: object, signal: AbortSignal) => Promise<{ data: any; usd: number }> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -106,7 +107,7 @@ export const tregLookup = (token: string): Lookup => async (id, body, signal) =>
 
 export function localFinder(aiKey: string, lookup: Lookup): FindVendors {
   const client = new Anthropic({ apiKey: aiKey, maxRetries: 2 }), lookups = limiter(6), reads = limiter(30), nearby = new Map<string, Promise<Around>>()
-  const find: FindVendors = async ({ town, state, category, signal, onSpend }) => {
+  const find: FindVendors = async ({ town, state, category, signal, onSpend, skip }) => {
     const k = KIND[category], t0 = Date.now(), mark = (m: string) => { if (process.env.PLAN_SEARCH_LOG) console.log(`   [${category} ${Math.round((Date.now() - t0) / 1000)}s] ${m}`) }
     const treg = (id: string, body: object) => lookups(async () => {
       const r = await lookup(id, body, AbortSignal.any([signal, AbortSignal.timeout(45_000)])); onSpend(r.usd); return r.data
@@ -129,13 +130,13 @@ export function localFinder(aiKey: string, lookup: Lookup): FindVendors {
     if (!nearby.has(spot)) nearby.set(spot, ask(Towns, 'You know United States geography.', `The wedding town is ${town}, ${state}. Name the towns around it, not counting ${town}. Format each as "City, ST".`).then((r) => ({ close: r.close.slice(0, 3), cities: r.cities.slice(0, 4) })).catch(() => { nearby.delete(spot); return { close: [], cities: [] } }))
     const here: Promise<Spot | null> = fetch(`https://api.zippopotam.us/us/${state.toLowerCase()}/${encodeURIComponent(town.toLowerCase())}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) }).then(async (r) => { const p = r.ok ? ((await r.json()) as any).places?.[0] : null; return p ? { lat: +p.latitude, lon: +p.longitude } : null }).catch(() => null) // eslint-disable-line @typescript-eslint/no-explicit-any
     const [maps, web, at] = await Promise.all([
-      nearby.get(spot)!.then(({ close }) => Promise.all([...k.maps.map((q) => `${q} in ${town}, ${state}`), ...close.map((c) => `${k.maps[0]} in ${c}`)].map((q) => rows('treg.google.serp.maps', { q }, 'places')))).then((x) => x.flat()),
-      nearby.get(spot)!.then(({ close, cities }) => Promise.all([`${k.one} ${town} ${state} pricing packages`, `${k.one} ${town} ${state} investment "starting at"`, ...[...close, ...cities].map((n) => `${k.one} ${n} pricing packages`)].map((q) => rows('treg.google.serp.organic', { q, limit: 10 }, 'results')))).then((x) => x.flat()),
+      nearby.get(spot)!.then(({ close }) => Promise.all([...(skip ? k.maps.map((q) => `affordable ${q} near ${town}, ${state}`) : k.maps.map((q) => `${q} in ${town}, ${state}`)), ...close.map((c) => `${skip ? k.maps[1] : k.maps[0]} in ${c}`)].map((q) => rows('treg.google.serp.maps', { q }, 'places')))).then((x) => x.flat()),
+      nearby.get(spot)!.then(({ close, cities }) => Promise.all((skip ? [`affordable ${k.one} ${town} ${state} prices`, `budget ${k.one} near ${town} ${state} packages from $`, ...[...close, ...cities].map((n) => `affordable ${k.one} ${n} prices`)] : [`${k.one} ${town} ${state} pricing packages`, `${k.one} ${town} ${state} investment "starting at"`, ...[...close, ...cities].map((n) => `${k.one} ${n} pricing packages`)]).map((q) => rows('treg.google.serp.organic', { q, limit: 10 }, 'results')))).then((x) => x.flat()),
       here,
     ])
     if (!maps.length && !web.length) throw new Error(`no search results (${lost} lookups failed)`)
     mark(`found ${maps.length} on Maps, ${web.length} on the web`)
-    const seen = new Set<string>(), list: Found[] = []
+    const seen = new Set<string>((skip ?? []).map(host)), list: Found[] = []
     const local = maps.map((r) => ({ r, d: at && r.latitude ? miles(at, { lat: +r.latitude, lon: +r.longitude }) : null })).filter((x) => x.d === null || x.d <= 75).sort((a, b) => (a.d ?? 60) - (b.d ?? 60))
     for (const { r, d } of local) {
       const site = String(r.website ?? '').split('?')[0], h = host(site), phone = ten(r.phone)
@@ -178,7 +179,7 @@ export function localFinder(aiKey: string, lookup: Lookup): FindVendors {
     const short = order(cand.map((f) => ({ f, read: prove(f, first.find((r) => r.id === f.id), true) }))).slice(0, 10)
     mark(`${cand.length} looked at, ${short.length} kept`); if (!short.length) return []
     const second = await judge(short.map((x) => x.f), `Check each claim for ${k.what} near ${town}, ${state}: does the vendor fit, and is the price right for the budget figure? If the claim has no price but the pages show one, give it. One row per vendor id.`, 14000, 600, new Map(short.map((x) => [x.f.id, x.read])))
-    return order(short.map(({ f }) => ({ f, read: prove(f, second.find((r) => r.id === f.id), false) }))).slice(0, 5).map(({ f, read }): Vendor => {
+    return order(short.map(({ f }) => ({ f, read: prove(f, second.find((r) => r.id === f.id), false) })), skip && category).slice(0, 5).map(({ f, read }): Vendor => {
       const counts = usable(category, read)
       const [city, st] = (read.basedIn ?? '').split(',').map((s) => s.trim())
       return { name: read.name, town: (f.town || city || '').slice(0, 60), state: (f.state || (/^[A-Z]{2}$/.test(st ?? '') ? st : '') || '').slice(0, 20), website: f.website, phone: f.phone || null,
@@ -186,5 +187,6 @@ export function localFinder(aiKey: string, lookup: Lookup): FindVendors {
     })
   }
   find.reserve = 0.15 // dollars held until the real cost is known. Tests cost $0.02 to $0.04
+  find.second = true
   return find
 }

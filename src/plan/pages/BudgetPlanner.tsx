@@ -1,41 +1,37 @@
-// The $27 offer. Shows the couple's own numbers when we have them, and the real planner screens with a made-up wedding.
-import { useEffect, useMemo, useState } from 'react'
+// The $27 page: her wedding, built to her number. The top says everything she gets. Below it is the real screen with a
+// made-up couple.
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BuyButton, Closing, Faq, photo, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
+import { Closing, Faq, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
 import { api } from '../client'
-import type { Summary } from '../budget'
-import { buyLabel, usd } from '../catalog'
-import { pitch } from '../offer'
-import { Result } from '../result'
-import { Compare, Guests, Messages, Save } from '../planner'
-import { samplePlan } from '../samplePlan'
+import { buildWedding, startPlan, withKeep } from '../build'
+import { GETS } from '../gets'
+import { MainCta, OfferHero, stickyFor, type Latest } from '../offer'
+import { sampleFound } from '../samplePlan'
+import { Wedding } from '../wedding'
 import { budgetToken } from '../PlanEntry'
 
-type Latest = { id: string | null; status: string; summary: Summary | null }
-const Sticky = () => { const { me } = usePlan(); return <a className="btn" href="#buy-budget">{buyLabel(me.quotes.budget)}</a> }
-const INSIDE: [string, string][] = [
-  ['A budget with your numbers', 'Planned, estimated, committed and paid, for every part of the wedding.'], ['Vendors side by side', 'Your local list is already in it. Add your own vendors and quotes.'],
-  ['The fees people miss', 'Delivery, setup, gratuity, tax and more. If you do not know a fee yet, it says so.'], ['Ways to save', 'Say what matters most, then see which swaps save money and what you would give up.'],
-  ['Messages ready to send', 'Ask for a full quote, a missing fee or a smaller package. Each one is written from your plan.'], ['Deposits and due dates', 'What you paid, what is left, and an email before each payment if you want one.'],
-  ['What to book next', 'A timeline built from your wedding date. Change any date.'], ['A guest list what-if', 'Slide the guest count and watch the total move.'],
+const sample = () => buildWedding(withKeep(startPlan(sampleFound(), 'sample', '2026-12-26'), ['photographers']))
+const Sticky = ({ l }: { l: Latest | null }) => { const { me } = usePlan(); return <>{stickyFor(l?.offer ?? null, me.quotes.budget.owned)}</> }
+const STEPS: [string, string][] = [
+  ['We check your number, free', 'You tell us your town, your guests, what you need and what you hope to spend. We read the prices local vendors post online.'],
+  ['We build your wedding to fit', 'We pick one vendor for each thing. What you won’t give up stays, and we save on the rest. If it can’t fit, we say so and you don’t pay.'],
+  ['You email them and book', 'Copy each email and send it. Type in what they quote you, and your total updates. If one is booked, swap in a backup.'],
 ]
 export default function BudgetPlanner() {
-  const [b, setB] = useState<Latest | null>(null), [note, setNote] = useState(''), sample = useMemo(samplePlan, []), noop = () => undefined, sticky = useSticky('#main-cta', <Sticky />)
-  useEffect(() => { const t = budgetToken(); (t ? api<Latest>('claim', { token: t }).catch((e) => { setNote(e.message); return api<Latest>('my-budget') }) : api<Latest>('my-budget')).then(setB).catch(() => undefined) }, [])
+  const [l, setL] = useState<Latest | null>(null), [note, setNote] = useState(''), [w, setW] = useState(sample), sticky = useSticky('#main-cta', <Sticky l={l} />), saved = useCallback((x: Latest) => setL(x), [])
+  useEffect(() => { const t = budgetToken(); (t ? api<Latest>('claim', { token: t }).catch((e) => { setNote(e.message); return api<Latest>('my-budget') }) : api<Latest>('my-budget')).then(setL).catch(() => undefined) }, [])
   // The search may still be running when someone comes straight here.
-  useEffect(() => { if (b?.status !== 'working' || !b.id) return; const t = setInterval(() => { void api<Latest>('my-budget').then(setB).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [b?.status, b?.id])
-  const s = b?.summary ?? null, p = pitch(s)
-  return <Shell title="Personalized Wedding Budget & Vendor Planner" description="Turn your free wedding budget into a plan. Compare local vendors, find hidden fees, track deposits and see what your guest list costs. $27, one payment." sticky={sticky}>
-    <section className="hero photo" style={photo('reception')}><div className="wrap cols h"><div className="intro"><p className="eye">Personalized Wedding Budget & Vendor Planner</p><h1>{p.title[0]} <em>{p.title[1]}</em></h1><p className="lede">{p.text}</p><div id="main-cta" className="row"><BuyButton tier="budget" /></div><Terms /></div>
-      <div><Result s={s} />{b?.status === 'working' && <p className="hint" role="status" style={{ marginTop: 12, color: '#fff' }}>We are still checking prices near you. They go into your plan when they are ready.</p>}{note && <p className="note">{note}</p>}</div></div></section>
-    <section id="see-compare"><div className="wrap"><h2>Compare the full cost, not the first price</h2><p>Sample Kitchen quotes $8 less per guest than Sample Table. Once its fees are in, it costs $593 more.</p><div className="card"><Compare w={sample} cat="caterers" /></div><p className="hint" style={{ marginTop: 10 }}>The real planner with a made-up wedding.</p></div></section>
-    <section><div className="wrap"><h2>See what each choice does to the total</h2><p>Try it. Press the button, or pick the swaps yourself.</p><div className="stack"><Save w={sample} set={noop} today="2026-12-24" demo /></div></div></section>
-    <section id="see-guests"><div className="wrap cols e"><div><h2>Move the guest list, watch the total</h2><p>Dinner grows with every guest. A photographer does not. The planner keeps the two apart, and warns you when a venue is too small.</p></div><Guests w={sample} set={noop} today="2026-12-24" demo /></div></section>
-    <section id="see-messages"><div className="wrap"><h2>Ask better questions before you pay</h2><p>Pick a vendor and a message. This one is written for a made-up wedding. Yours uses your own plan.</p><Messages w={sample} set={noop} today="2026-12-24" /></div></section>
-    <section><div className="wrap"><h2>What is inside</h2><div className="inside">{INSIDE.map(([t, x]) => <div key={t}><h3>{t}</h3><p>{x}</p></div>)}</div></div></section>
-    <section><div className="wrap cols e"><div><h2>You already did the first part</h2><p>Your town, guest count, budget and local vendors move in for you. You never fill in the same form twice.</p><p>It opens on your phone or computer right after payment, and it saves as you go. Sign in by email on any other device.</p></div><PurchaseBox tier="budget" /></div></section>
-    <Faq items={[['Will this save us money?', 'It shows you where you could, with real prices next to each other. What you save depends on what you choose, so we do not promise an amount.'], ['Are these prices quotes?', 'No. Prices we find are ones vendors post on their own sites, and each one shows where we saw it and when. Once a vendor sends a quote, you mark it as one.'], ['We have not done the free budget.', <>Start with <Link to="/plan/cost">the free budget</Link>, so your plan opens with local vendors in it. You can also buy first and do it after.</>], ['Can we both use it?', 'Yes. Your partner can sign in with the email you used at checkout. If you both change something at the same moment, the later one is asked to redo it.'], ['Do I need Excel?', 'Not for the planner. It runs in your browser. The Venue & Budget Kit that comes with it includes an Excel workbook.'], ['What if we want the full planner workbook later?', `What you pay now comes off its price.`]]} />
-    <Closing bg="bride" title={<>Know what you can afford <em>before you sign</em></>} text="One payment. No subscription."><BuyButton tier="budget" /></Closing>
+  useEffect(() => { if (l?.status !== 'working' || !l.id) return; const t = setInterval(() => { void api<Latest>('my-budget').then(setL).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [l?.status, l?.id])
+  const o = l?.offer ?? null
+  return <Shell title="Your Whole Wedding, Built to Fit Your Budget" description="We pick a local vendor for each thing you need, inside your number. Prices, phone numbers, backups and emails ready to send. Check free first. $27 only if it fits." sticky={sticky}>
+    <OfferHero l={l} onSaved={saved}>{l?.status === 'working' && <p className="note" role="status" style={{ marginTop: 12 }}>We’re still checking prices near you. This page updates when we’re done.</p>}{note && <p className="note" style={{ marginTop: 12 }}>{note}</p>}</OfferHero>
+    <section id="see"><div className="wrap planner"><h2>This is what opens when you buy</h2><p>Try it. Swap a vendor and watch the total. This couple and these vendors are made up. Yours are real and near your town.</p><div className="stack"><Wedding w={w} set={setW} demo /></div></div></section>
+    <section><div className="wrap"><h2>How it works</h2><ol className="steps">{STEPS.map(([t, x]) => <li key={t}><h3>{t}</h3><p>{x}</p></li>)}</ol></div></section>
+    <section><div className="wrap cols e"><div><h2>Everything you get</h2><div className="stack">{GETS.map(([t, x]) => <div key={t}><h3>{t}</h3><p style={{ margin: 0 }}>{x}</p></div>)}</div></div><PurchaseBox tier="budget" action={<MainCta o={o} />} /></div></section>
+    <Faq items={[['What if you can’t build it for my number?', 'Then you don’t pay. We check before we show you the button. We also tell you what guest count would fit.'], ['Are these prices quotes?', 'No. They’re prices vendors post on their own websites. Many are starting prices, and tax, tips and fees are often extra. Each email asks the vendor for the full price, so you know before you book.'],
+      ['I already got your free list. What’s different?', 'The free list shows up to five vendors for each thing and the average price. The plan picks one of each so the total fits, lines up backups, searches again for lower prices, and writes your emails.'], ['Will the vendors be free on my date?', 'We can’t know until you ask. That’s why you get backups, and an email that asks about your date first.'],
+      ['What if nobody near me posts prices?', <>We tell you before you pay. <Link to="/plan/cost">The free check</Link> shows what we found.</>], ['Can my partner use it?', 'Yes. They can sign in with the email you used at checkout.'], ['Do I need Excel?', 'Not for your plan. It opens on your phone or computer. The venue workbook that comes with it needs Excel.']]} />
+    <Closing bg="bride" title={<>See the wedding <em>you can afford</em></>} text="The check is free. You pay only if your wedding fits."><MainCta o={o} /></Closing>
   </Shell>
 }
-const Terms = () => { const { me } = usePlan(), q = me.quotes.budget; return <p className="hint" style={{ marginTop: 14 }}>{q.owned ? 'You already own this.' : q.prior ? `You paid ${usd(q.paidCents)} · ${usd(q.dueCents)} remaining · ${usd(q.totalCents)} total` : 'One payment. No subscription.'}</p> }

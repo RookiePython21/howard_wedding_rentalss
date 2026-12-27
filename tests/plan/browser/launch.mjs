@@ -15,7 +15,7 @@ for (const [w, h] of [[390, 844], [1440, 900]]) {
   }
   await go('/plan/website'); ok(await t.$eval('#main-cta .btn', (e) => !e.disabled && e.textContent.includes('$79') && e.getBoundingClientRect().bottom <= innerHeight), `buy button is on the first screen at ${w}`)
   ok(!(await t.$('meta[name=robots][content*=noindex]')), 'the website page may be listed in Google')
-  await go('/plan/budget-planner'); ok((await text('#main-cta')).includes('$27'), 'the planner is $27')
+  await go('/plan/budget-planner'); ok((await text('.offer')).includes('$27') && !(await text('#main-cta')).includes('$'), 'the plan is $27, after a free check')
 }
 for (const p of ['venues', 'planner', 'handoff']) { await go(`/plan/${p}?utm_source=x`); ok(new URL(t.url()).pathname === '/plan/budget-planner', `/plan/${p} leads to the $27 planner`) }
 const refused = await t.evaluate(() => Promise.all([['venue', 900], ['planner', 4900], ['complete', 6900]].map(([tier, expectedCents]) => fetch('/api/plan/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier, expectedCents, idempotencyKey: crypto.randomUUID(), returnPath: '/plan/cost', attribution: {} }) }).then((r) => r.status))))

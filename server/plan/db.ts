@@ -76,6 +76,7 @@ create table if not exists plan_ai_spend(
 alter table plan_budgets add column if not exists budget_cents bigint;
 alter table plan_budgets add column if not exists wedding_date text;
 alter table plan_budgets add column if not exists result jsonb;
+alter table plan_budgets add column if not exists keep jsonb;
 alter table plan_sessions add column if not exists budget_id text;
 alter table plan_mail add column if not exists provider_id text;
 alter table plan_mail add column if not exists delivery text;

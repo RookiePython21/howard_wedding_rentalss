@@ -1,4 +1,5 @@
 // A made-up couple for the offer page. Vendor names and prices are invented and always shown as a sample.
+import type { BudgetResult, Vendor } from './budget.js'
 import { blankOption, newWorkspace, withSuggested, type Fee, type Option, type Workspace } from './workspace.js'
 
 const fee = (id: Fee['id'], state: Fee['state'], value: number | null = null, pct = false): Fee => ({ id, state, value, pct })
@@ -19,4 +20,15 @@ export function samplePlan(): Workspace {
     v('florists', 'f1', { name: 'Sample Blooms', status: 'chosen', priceCents: 3400_00, includes: 'Arch, tables and bouquets', fees: [fee('setup', 'included')] }),
     v('florists', 'f2', { name: 'Sample Stems', priceCents: 1700_00, includes: 'Bouquets and simple tables', limits: 'No arch', fees: [fee('delivery', 'extra', 120_00)] }),
   ] })
+}
+/** The made-up couple on the $27 page, as a finished free search. The page builds their wedding with the real code. */
+export function sampleFound(): BudgetResult {
+  const x = (name: string, low: number, covers: string, unit: Vendor['unit'] = 'flat'): Vendor => ({ name, town: 'Springfield', state: 'KY', website: `https://example.com/${name.toLowerCase().replace(/\W+/g, '-')}`, phone: null, price: `${unit === 'flat' ? 'From ' : ''}$${low.toLocaleString('en-US')}${unit === 'flat' ? '' : ' per guest'}`, covers, pricePage: null, low, high: null, unit })
+  return { town: 'Springfield', state: 'KY', guests: 100, checkedOn: '2026-12-26', budgetCents: 15_000_00, date: '2027-10-09', rows: [
+    { category: 'venues', vendors: [x('Sample Barn', 5200, 'Tables and chairs, all day'), x('Sample Hall', 6800, 'Tables, chairs and linens'), x('Sample Estate', 8000, 'House and garden')] },
+    { category: 'caterers', vendors: [x('Sample Smokehouse', 24, 'Two meats and three sides', 'per_guest'), x('Sample Table', 32, 'Buffet with staff', 'per_guest'), x('Sample Kitchen', 44, 'Plated dinner', 'per_guest')] },
+    { category: 'photographers', vendors: [x('Sample Studio', 1900, '6 hours'), x('Sample Photo', 2600, '8 hours and an online album'), x('Sample Film Co.', 3400, '10 hours, two photographers')] },
+    { category: 'djs', vendors: [x('Sample DJ Co.', 700, '4 hours'), x('Sample Sound', 1100, '5 hours with lights'), x('Sample Party', 1500, '6 hours with a host')] },
+    { category: 'florists', vendors: [x('Sample Stems', 800, 'Bouquets and simple tables'), x('Sample Blooms', 1500, 'Bouquets, arch and tables'), x('Sample Garden', 2500, 'Full design')] },
+  ] }
 }

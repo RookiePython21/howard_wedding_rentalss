@@ -55,7 +55,7 @@ async function payOnce(t, card, email) {
     const e = await find(t, sels, ms)
     if (!e) return false
     if (plain(await e.evaluate((x) => x.value)) === plain(value)) return true
-    await e.click({ clickCount: 3 }); await t.keyboard.press('Backspace'); await e.type(value, { delay: 15 })
+    await e.click({ count: 3 }); await t.keyboard.press('Backspace'); await e.type(value, { delay: 15 })
     return plain(await e.evaluate((x) => x.value)) === plain(value)
   }
   let amount, filled = false
@@ -87,10 +87,19 @@ async function payOnce(t, card, email) {
 }
 const CARD = ['#cardNumber', 'input[name=number]', 'input[name=cardNumber]', 'input[autocomplete=cc-number]']
 
+// The $27 plan is only for sale once a free search fits the couple's number, so run one first.
+async function fitting(t) {
+  await t.goto(`${base}/plan/budget-planner`, { waitUntil: 'load' })
+  const fits = () => t.evaluate(async () => (await (await fetch('/api/plan/my-budget')).json()).offer?.state === 'fits')
+  if (await fits()) return
+  await t.evaluate(async (email) => { await fetch('/api/plan/budget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ town: 'Springfield', state: 'KY', guests: 100, budget: 9000, categories: ['venues', 'caterers', 'photographers', 'djs'], email }) }) }, mail('fit'))
+  await until(fits, 60000, 'a wedding that fits')
+}
 async function buy(t, tier, cents, email, name) {
+  if (tier === 'budget') await fitting(t)
   await t.goto(`${base}/plan/${ROUTE[tier]}?utm_source=meta&utm_content=A4`, { waitUntil: 'load' })
   await t.waitForSelector('.plan .test') // the test banner shows once this buyer's own price has loaded
-  await t.waitForFunction(() => { const x = document.querySelector('#main-cta .btn'); return x && !x.disabled })
+  await t.waitForFunction(() => { const x = document.querySelector('#main-cta .btn'); return x && !x.disabled && x.textContent.includes('$') })
   const label = await t.$eval('#main-cta .btn', (e) => e.textContent)
   ok(label.includes(`$${cents / 100}`), `${name}: button says ${label}`)
   await t.click('#main-cta .btn')
@@ -114,8 +123,14 @@ async function has(t, tier, name) {
   ok(got.length === want.length && got.every(([k, s, h]) => s === 200 && want.find((w) => w.name === k)?.sha256 === h), `${name}: ${got.length} files, every checksum matches`)
 }
 
+// Two lanes at a time: seven browsers at once max out the PC, and pages then time out for no real reason.
+let free = 2; const queue = []
 async function lane(name, fn) {
   if (!only.includes(name)) return
+  if (free) free--; else await new Promise((go) => queue.push(go))
+  try { await runLane(name, fn) } finally { const next = queue.shift(); if (next) next(); else free++ }
+}
+async function runLane(name, fn) {
   const b = await launch() // one window each: Stripe's page does not finish drawing in a background tab
   const [t] = await b.pages()
   await t.setViewport({ width: 1100, height: 900 })
@@ -184,11 +199,11 @@ await Promise.all([
     await t.type('#town', 'Springfield'); await t.select('#state', 'KY'); await t.type('#guests input', '100'); await t.type('.duo input', '4000')
     await t.evaluate(() => { const i = document.querySelector('#wdate'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '2027-10-09'); i.dispatchEvent(new Event('input', { bubbles: true })) })
     await t.evaluate(() => [...document.querySelectorAll('fieldset input')].slice(1, 4).forEach((c) => c.click())); await t.type('#email', m); await t.click('#build')
-    await t.waitForFunction(() => document.querySelector('#intake').innerText.includes('estimate'), { timeout: 30000 }); const said = await words('#intake'); ok(/Over budget by about\s+\$[\d,]+/.test(said), 'free estimate says how far over budget they are')
+    await t.waitForSelector('#estimate', { timeout: 30000 }); const said = await words('#estimate'), total = (await words('.offer')).match(/they come to (\$[\d,]+)/)[1]; ok(/Over budget by about\s+\$[\d,]+/.test(said), 'free estimate says how far over budget they are')
     await t.setExtraHTTPHeaders({}); await t.screenshot({ path: `${out}/estimate.png`, fullPage: true })
     await buy(t, 'budget', 2700, m, '$27 planner'); await has(t, 'budget', 'planner includes the kit'); await t.screenshot({ path: `${out}/order-budget.png`, fullPage: true })
-    await t.click('#open-plan'); await t.waitForSelector('.tabs'); const over = said.match(/Over budget by about\s+(\$[\d,]+)/)[1]; ok((await words()).includes(over), `the plan opens with the same ${over}`)
-    await press('Vendors'); await press('Edit details'); await wait(200); const box = await t.evaluateHandle(() => [...document.querySelectorAll('.vedit input')].find((e) => e.labels[0]?.textContent === 'Vendor name')); await box.click({ clickCount: 3 }); await box.type('Renamed Catering')
+    await t.click('#open-plan'); await t.waitForSelector('.tabs'); ok((await words('.bigsum')).startsWith(total), `the plan opens with the same ${total}`)
+    await press('Vendors'); await press('Edit details'); await wait(200); const box = await t.evaluateHandle(() => [...document.querySelectorAll('.vedit input')].find((e) => e.labels[0]?.textContent === 'Vendor name')); await box.click({ count: 3 }); await box.type('Renamed Catering')
     await t.waitForFunction(() => document.querySelector('.saved').textContent === 'Saved', { timeout: 10000 }); await t.reload({ waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'a change survives a reload')
     if (process.env.COOKIE_FILE) (await import('node:fs')).writeFileSync(process.env.COOKIE_FILE, (await t.cookies()).find((c) => c.name === 'hwr_plan').value)
     await t.setViewport({ width: 390, height: 844 }); await buy(t, 'website', 5200, m, 'plan to website'); await t.goto(`${base}/plan/my-plan`, { waitUntil: 'load' }); await t.waitForSelector('.tabs'); await press('Vendors'); await wait(200); ok((await words()).includes('Renamed Catering'), 'the plan carries over after an upgrade')

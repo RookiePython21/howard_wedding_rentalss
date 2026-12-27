@@ -4,9 +4,10 @@ import type { Db, Q, Row } from './db.js'
 import type { Viewer } from './orders.js'
 import { enqueue } from './mail.js'
 import { sign, unsign } from './security.js'
-import type { BudgetResult, Pick } from '../../src/plan/budget.js'
+import { isPick, type BudgetResult, type Pick, type Vendor } from '../../src/plan/budget.js'
 import { TIER_ORDER, hasPlan } from '../../src/plan/catalog.js'
-import { addResult, balance, bills, daysBetween, newWorkspace, parseWorkspace, type Workspace } from '../../src/plan/workspace.js'
+import { buildWedding, offerOf, pricedIn, withKeep, type Offer } from '../../src/plan/build.js'
+import { active, addResult, balance, bills, daysBetween, newWorkspace, parseWorkspace, type Workspace } from '../../src/plan/workspace.js'
 
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
 const WITH_PLAN = TIER_ORDER.filter(hasPlan)
@@ -17,11 +18,22 @@ const find = async (q: Q, v: Viewer): Promise<Row | undefined> => (await q.query
 
 const asResult = (b: Row): BudgetResult => ({ ...(b.result as BudgetResult), budgetCents: centsOf(b), date: b.wedding_date ?? '' })
 const centsOf = (b: Row): number | null => (b.budget_cents === null ? null : Number(b.budget_cents)) // pg returns bigint as text
+export const keepOf = (b: Row): Pick[] => (Array.isArray(b.keep) ? b.keep.filter(isPick) : [])
+/** What we can offer this couple: worked out from their finished search by the same code that builds the paid plan. */
+export const offerOn = (b: Row): Offer | null => (b.result ? offerOf(asResult(b), keepOf(b)) : null)
+export const listKey = (town: string, state: string, cat: string, more = false) => `${town.toLowerCase()}|${state}|${cat}${more ? '|more' : ''}`
+/** The second search, for lower prices, that comes with the plan. Null while any of it is still open. */
+async function moreResult(q: Q, b: Row): Promise<BudgetResult | null> {
+  const rows = (await q.query(`select category, status, data, updated_at from plan_town_lists where id=any($1::text[])`, [(b.categories as string[]).map((c) => listKey(b.town, b.state, c, true))])).rows
+  if (rows.length < b.categories.length || rows.some((r) => !['ready', 'failed'].includes(r.status))) return null
+  const oldest = Math.min(Date.now(), ...rows.map((r) => new Date(r.updated_at).getTime()))
+  return { town: b.town, state: b.state, guests: b.guests, checkedOn: new Date(oldest).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), rows: rows.map((r) => ({ category: r.category as Pick, vendors: r.status === 'ready' ? (r.data as Vendor[]) : null })) }
+}
 const same = (a: { town: string; state: string }, b: Row) => a.town.toLowerCase() === b.town.toLowerCase() && a.state === b.state
 
 /** Opens the plan, making it on the first visit. Finished free searches for the same town are copied in once.
- *  `waiting` is a search still running, so the page can check back. */
-export async function openPlan(db: Db, v: Viewer, ents: Row[]): Promise<{ id: string; rev: number; plan: Workspace; waiting: string | null }> {
+ *  `waiting` is a search still running, so the page can check back. `more` is a search whose lower-price round is not in yet. */
+export async function openPlan(db: Db, v: Viewer, ents: Row[]): Promise<{ id: string; rev: number; plan: Workspace; waiting: string | null; more: string | null }> {
   return db.tx(async (q) => {
     await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [`plan:${v.customerId ?? v.hash}`])
     let row = await find(q, v)
@@ -41,10 +53,18 @@ export async function openPlan(db: Db, v: Viewer, ents: Row[]): Promise<{ id: st
       if (!plan.town && !plan.options.length) plan = { ...plan, town: b.town, state: b.state, guests: b.guests }
       if (same(plan, b)) { plan = addResult(plan, asResult(b), b.id); changed = true }
     }
+    // Built once, from the first free search that arrives with prices. After that every choice is theirs.
+    const p0 = plan, from = plan.built ? undefined : asked.filter((x) => x.status === 'sent' && x.result && p0.imported.includes(x.id)).at(-1)
+    if (from && active(p0).some((c) => pricedIn(p0, c.id).length)) { plan = buildWedding(withKeep(p0, keepOf(from))); changed = true }
+    let more: string | null = null
+    for (const b of asked.filter((x) => x.status === 'sent' && x.result && same(plan!, x) && plan!.imported.includes(x.id) && !plan!.imported.includes(`${x.id}-more`))) {
+      const r = await moreResult(q, b)
+      if (r) { plan = addResult(plan, r, `${b.id}-more`); changed = true } else more = b.id
+    }
     if (!row) row = (await q.query(`insert into plan_workspaces(order_id,data) values($1,$2) returning *`, [order, JSON.stringify(plan)])).rows[0]
     else if (changed) row = (await q.query(`update plan_workspaces set data=$2, rev=rev+1, updated_at=now() where order_id=$1 returning *`, [order, JSON.stringify(plan)])).rows[0]
     const p = plan
-    return { id: order, rev: row!.rev, plan, waiting: asked.find((b) => b.status === 'working' && same(p, b))?.id ?? null }
+    return { id: order, rev: row!.rev, plan, waiting: asked.find((b) => b.status === 'working' && same(p, b))?.id ?? null, more }
   })
 }
 

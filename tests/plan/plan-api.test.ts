@@ -21,11 +21,11 @@ const signIn = async (s: Awaited<ReturnType<typeof shop>>, email: string) => { c
 test('free budget to $27 plan: numbers on the page, in the email and in the plan are the same', async () => {
   const s = await shop(); try {
     const b = s.browser(); assert.equal((await b.call('GET', 'my-budget')).body.status, 'none'); await b.call('POST', 'budget', ask); await s.settled()
-    const mine = (await b.call('GET', 'my-budget')).body.summary; assert.equal(mine.budget, 4000); const over = mine.total.mean - 4000; assert.ok(over > 0)
+    const { summary: mine, offer } = (await b.call('GET', 'my-budget')).body; assert.equal(mine.budget, 4000); const over = mine.total.mean - 4000; assert.ok(over > 0)
     const m = s.mails[0]; assert.ok(m.text.includes(`about $${over.toLocaleString('en-US')} more`)); assert.match(m.html, /\$27, one time/); assert.match(m.html, /budget-planner#b=/); assert.ok(m.html.length < 100_000)
     assert.equal((await b.call('GET', 'plan')).status, 401); await s.complete(b, 'budget', 2700, 'c@x.com')
     const p = (await b.call('GET', 'plan')).body, w = p.plan as Workspace
-    assert.deepEqual([w.town, w.guests, w.budgetCents, w.date, p.waiting], ['Springfield', 100, 400000, '2027-10-09', null]); assert.equal(totals(w).estimated, mine.total.mean * 100); assert.equal(w.options.length, 13 - 13 + ask.categories.reduce((n, c) => n + data[c].length, 0))
+    assert.deepEqual([w.town, w.guests, w.budgetCents, w.date, p.waiting], ['Springfield', 100, 400000, '2027-10-09', null]); assert.equal(totals(w).estimated, offer.total); assert.equal(w.options.length, 13 - 13 + ask.categories.reduce((n, c) => n + data[c].length, 0))
     assert.match(s.mails.at(-1).text, /\/plan\/my-plan/); assert.equal((await b.call('GET', 'files')).body.files.length, 1, 'the venue kit comes with it')
   } finally { s.end() }
 })

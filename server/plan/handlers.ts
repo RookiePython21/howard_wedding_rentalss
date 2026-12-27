@@ -17,7 +17,7 @@ import { openPlan, queueReminders, readBudgetToken, savePlan } from './workspace
 import { hostedUntil } from '../../src/plan/site.js'
 import { guestPage, queueSiteMail, SITE_GET, SITE_POST } from './sites.js'
 import { cleanDate, longDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
-import { alertLate, budgetStatus, budgetUpkeep, latestSummary, readdress, runBudget } from './budgets.js'
+import { alertLate, budgetStatus, budgetUpkeep, latestSummary, readdress, runBudget, runMore } from './budgets.js'
 import { parseDraft } from '../../src/plan/draft.js'
 
 const publicOrder = (o: any) => ({ order: o.id, status: o.status, tier: o.target, prior: o.prior, subtotalCents: o.subtotal_cents, taxCents: o.tax_cents, paidCents: o.paid_cents, refundedCents: o.refunded_cents, paidAt: o.paid_at }) // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -285,7 +285,18 @@ async function budgetProgress(x: Ctx) {
 const nudge = async (x: Ctx, id: string) => { if (!(await limited(x.db, 'budget-kick', id, 1, 60))) startBudget(x, id) }
 async function myBudget(x: Ctx) {
   const { v } = await viewer(x, false)
-  return json((v && await latestSummary(x, v.hash)) ?? { id: null, status: 'none', summary: null })
+  return json((v && await latestSummary(x, v.hash)) ?? { id: null, status: 'none', summary: null, offer: null })
+}
+/** Their number, what they will not give up and their guest count, for the budget open in this browser. Answers with the new offer. Free, as often as they like. */
+async function wishes(x: Ctx) {
+  const b = await body(x.req, 2000), { v } = await viewer(x, false)
+  const money = b.budget ?? null, guests = b.guests ?? null, keep = Array.isArray(b.keep) ? [...new Set(b.keep.filter(isPick))] : null
+  if (money !== null && (!Number.isInteger(money) || money < 1 || money > 10_000_000)) return fail(400, 'budget', 'Enter your budget in whole dollars.')
+  if (guests !== null && (!Number.isInteger(guests) || guests < 1 || guests > 5000)) return fail(400, 'guests', 'Enter a guest count from 1 to 5,000.')
+  if (await limited(x.db, 'wishes', ip(x.req), 120, 3600)) return fail(429, 'slow_down', 'Too many changes. Please wait an hour.')
+  const r = v && (await x.db.query(`update plan_budgets set budget_cents=coalesce($2,budget_cents), guests=coalesce($3,guests), keep=coalesce($4,keep), result=case when $3::int is null or result is null then result else jsonb_set(result,'{guests}',to_jsonb($3::int)) end
+    where id=(select budget_id from plan_sessions where id_hash=$1) returning id`, [v.hash, money === null ? null : money * 100, guests, keep && JSON.stringify(keep)])).rows[0]
+  return r ? json(await latestSummary(x, v!.hash)) : fail(404, 'not_found', 'We could not find your free budget in this browser. Please run it again.')
 }
 /** The link in the budget email: shows those numbers in this browser too. */
 async function claim(x: Ctx) {
@@ -307,7 +318,9 @@ async function plan(x: Ctx) {
   const o = await owner(x); if (!o) return locked()
   const p = await openPlan(x.db, o.v, o.ents)
   if (p.waiting && x.findVendors && (await budgetStatus(x, p.waiting, null))?.idle) await nudge(x, p.waiting)
-  return json(p)
+  const more = !!p.more && !!x.findVendors?.second && x.config.budgetDailyUsd > 0
+  if (more && !(await limited(x.db, 'more-kick', p.more!, 1, 60))) x.background(runMore(x, p.more!).catch((e) => console.error('plan: second search failed', String((e as Error).message).slice(0, 200))))
+  return json({ ...p, more })
 }
 async function save(x: Ctx) {
   const o = await owner(x); if (!o) return locked()
@@ -315,6 +328,7 @@ async function save(x: Ctx) {
   const b = await body(x.req, 600_000), data = b.reset === true ? newWorkspace({ today: new Date().toISOString().slice(0, 10) }) : parseWorkspace(b.plan)
   if (!data || typeof b.id !== 'string' || !Number.isInteger(b.rev)) return fail(400, 'plan', 'We could not read your plan. Reload the page and try again.')
   // Erasing also forgets which searches were copied in, but not the searches themselves, so an erased plan stays empty.
+  if (b.reset === true) data.built = {}
   if (b.reset === true) data.imported = (await x.db.query(`select id from plan_budgets where session_hash=$1 or ($2::text is not null and customer_id=$2) or id=(select budget_id from plan_sessions where id_hash=$1)`, [o.v.hash, o.v.customerId])).rows.map((r) => r.id as string)
   const r = await savePlan(x.db, o.v, b.id, b.rev, data)
   if (!r) return locked()
@@ -384,8 +398,8 @@ const ours = (x: Ctx) => !!x.config.cronSecret && safeEqual(x.req.headers.get('a
 /** The shop calls itself here to carry on with a budget whose searches ran out of time. */
 async function resume(x: Ctx) {
   if (!ours(x)) return fail(401, 'auth', 'Not allowed')
-  const { id } = await body(x.req, 500)
-  if (typeof id === 'string') startBudget(x, id)
+  const { id, more } = await body(x.req, 500)
+  if (typeof id === 'string') { if (more === true) x.background(runMore(x, id).catch((e) => console.error('plan: second search failed', String((e as Error).message).slice(0, 200)))); else startBudget(x, id) }
   return json({ ok: true })
 }
 async function cron(x: Ctx) { return ours(x) ? json(await runJobs(x)) : fail(401, 'auth', 'Not allowed') }
@@ -419,7 +433,7 @@ async function admin(x: Ctx) {
 
 const ROUTES: Record<string, Record<string, (x: Ctx) => Promise<Response>>> = {
   GET: { ...SITE_GET, me, 'budget-status': budgetProgress, 'my-budget': myBudget, plan, order, files, download, unsubscribe, seen, cron, admin },
-  POST: { ...SITE_POST, budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
+  POST: { ...SITE_POST, wishes, budget, 'budget-email': budgetEmail, resume, claim, plan: save, checkout, webhook, restore, exchange, 'report-email': report, event, unsubscribe, 'mail-events': mailHook },
 }
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url)

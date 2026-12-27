@@ -4,10 +4,11 @@ import type { Config } from './config.js'
 import type { Db, Q } from './db.js'
 import { drainMail, enqueue } from './mail.js'
 import type { FindVendors } from './vendors.js'
-import { budgetToken } from './workspaces.js'
+import { budgetToken, listKey, offerOn } from './workspaces.js'
 import { sign } from './security.js'
 import { moveLead } from './leads.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
+import type { Offer } from '../../src/plan/build.js'
 import { summarize, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
 export interface BudgetDeps {
@@ -23,11 +24,10 @@ const LEASE = 330 // seconds. A search is stopped at 270, so an older one has di
 const RESERVE = 0.9 // dollars held for each search until its real cost is known. Highest seen on this model: $0.95 with the wider search
 const held = (d: BudgetDeps) => d.findVendors?.reserve ?? RESERVE
 const MAX_TRIES = 2
-const key = (town: string, state: string, cat: string) => `${town.toLowerCase()}|${state}|${cat}`
 
 type Claim = { spendId: number } | 'ready' | 'busy' | 'failed' | 'capped'
-async function claim(d: BudgetDeps, town: string, state: string, cat: Pick): Promise<Claim> {
-  const id = key(town, state, cat)
+async function claim(d: BudgetDeps, town: string, state: string, cat: Pick, more: boolean): Promise<Claim> {
+  const id = listKey(town, state, cat, more)
   return d.db.tx(async (q) => {
     await q.query(`select pg_advisory_xact_lock(hashtext('plan-town-lists'))`) // one at a time, so the daily limit holds
     await q.query(`insert into plan_town_lists(id,town,state,category) values($1,$2,$3,$4) on conflict do nothing`, [id, town, state, cat])
@@ -44,13 +44,15 @@ async function claim(d: BudgetDeps, town: string, state: string, cat: Pick): Pro
 }
 
 /** True when this run was cut off before the list was settled, so another run must carry on. */
-async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signal: AbortSignal, t0: number): Promise<boolean> {
+async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signal: AbortSignal, t0: number, more = false): Promise<boolean> {
   for (;;) {
-    const c = await claim(d, town, state, cat)
+    const c = await claim(d, town, state, cat, more)
     if (typeof c === 'string') return false // done, or another run has it, or the daily limit is reached
-    const id = key(town, state, cat); let usd = 0
+    const id = listKey(town, state, cat, more); let usd = 0
     try {
-      const vendors = await d.findVendors!({ town, state, category: cat, signal, onSpend: (n) => { usd += n } })
+      // The second round skips everyone the free list already has.
+      const skip = more ? (((await d.db.query(`select data from plan_town_lists where id=$1`, [listKey(town, state, cat)])).rows[0]?.data ?? []) as Vendor[]).map((v) => v.website) : undefined
+      const vendors = await d.findVendors!({ town, state, category: cat, signal, ...(skip ? { skip } : {}), onSpend: (n) => { usd += n } })
       await d.db.query(`update plan_town_lists set status='ready', data=$2, attempts=0, lease_until=null, updated_at=now() where id=$1`, [id, JSON.stringify(vendors)])
       await d.db.query(`update plan_ai_spend set usd=$2 where id=$1`, [c.spendId, usd])
       return false
@@ -66,13 +68,13 @@ async function fill(d: BudgetDeps, town: string, state: string, cat: Pick, signa
   }
 }
 
-const listsFor = async (q: Q, b: any) => (await q.query(`select category, status, data, lease_until > now() leased from plan_town_lists where id = any($1::text[])`, [b.categories.map((c: string) => key(b.town, b.state, c))])).rows // eslint-disable-line @typescript-eslint/no-explicit-any
+const listsFor = async (q: Q, b: any) => (await q.query(`select category, status, data, lease_until > now() leased from plan_town_lists where id = any($1::text[])`, [b.categories.map((c: string) => listKey(b.town, b.state, c))])).rows // eslint-disable-line @typescript-eslint/no-explicit-any
 
 type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 /** `b` is the budget row with its customer's email. */
 async function queueMail(q: Q, d: BudgetDeps, b: Row, result: BudgetResult): Promise<string> {
   const key = `budget:${b.id}`, tips = (await q.query(`select 1 from plan_consents where customer_id=$1 and withdrawn_at is null and text_version=$2`, [b.customer_id, NOTICE_VERSION])).rows.length > 0
-  await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), token: budgetToken(d.config, b.id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
+  await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), offer: offerOn({ ...b, result }), token: budgetToken(d.config, b.id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
   return key
 }
 
@@ -129,6 +131,14 @@ export async function runBudget(d: BudgetDeps, id: string): Promise<void> {
   if (cut.includes(true) && now?.status === 'working' && now.young) await d.resume?.(id)
 }
 
+/** The buyer's second search, for lower prices. Shared by town for 30 days like the first one, and held to the same daily limit. */
+export async function runMore(d: BudgetDeps, id: string): Promise<void> {
+  const b = (await d.db.query(`select * from plan_budgets where id=$1 and status='sent'`, [id])).rows[0]
+  if (!b || !d.findVendors?.second) return
+  const t0 = Date.now(), signal = AbortSignal.timeout(d.runMs ?? 270_000)
+  await Promise.all(b.categories.map((c: Pick) => fill(d, b.town, b.state, c, signal, t0, true)))
+}
+
 /** Pass a null session only after checking access another way. */
 export async function budgetStatus(d: BudgetDeps, id: string, session: string | null) {
   const b = (await d.db.query(`select * from plan_budgets where id=$1 and ($2::text is null or session_hash=$2)`, [id, session])).rows[0]
@@ -139,9 +149,10 @@ export async function budgetStatus(d: BudgetDeps, id: string, session: string | 
 }
 
 /** The numbers behind the offer: this browser's latest free budget, once it is done. */
-export async function latestSummary(d: BudgetDeps, session: string): Promise<{ status: string; id: string; summary: Summary | null } | null> {
+export interface Latest { status: string; id: string; summary: Summary | null; offer: Offer | null }
+export async function latestSummary(d: BudgetDeps, session: string): Promise<Latest | null> {
   const b = (await d.db.query(`select b.* from plan_sessions s join plan_budgets b on b.id=s.budget_id where s.id_hash=$1`, [session])).rows[0]
-  return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null } : null
+  return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null, offer: offerOn(b) } : null
 }
 
 /** Every scheduled run: pick up anything left over, then forget old requests. */

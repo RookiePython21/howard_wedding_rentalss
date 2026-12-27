@@ -29,13 +29,22 @@ The couple gives town, state, guests, picks and email. `POST /api/plan/budget` a
 - Try it: `scripts/plan-dev.ts --budget demo` (made-up vendors, free) or `--budget live` (real search, costs money). Emails are written to a folder, not sent.
 - Turn off: remove `PLAN_BUDGET_DAILY_USD` and redeploy.
 
-## $27 budget planner (/plan/budget-planner, /plan/my-plan)
-Step 2 of the funnel. The free budget page and its email both lead to it. `/plan/my-plan` is the buyer's saved plan: budget, vendor comparison, fees, ways to save, guest count, payments, timeline, messages, print. The $49 and $69 tiers include it, and it includes the $9 kit.
+## $27 wedding plan (/plan/budget-planner, /plan/my-plan)
+"Your Wedding, Built to Your Budget" (new offer 2026-12-27, same price). One local vendor picked for each thing, inside the couple's number, with backups, a second search for lower prices and an email to each vendor. It opens on the "My wedding" tab. The other tabs are the planner that was sold before.
+- **Never sold unless it fits.** `src/plan/build.ts` works out `fits`, `short`, `nobudget` or `thin` from the free search, and only `fits` shows a price button. The paid plan runs the same code on the same vendors, so the totals match. The checkout API itself does not check this.
+- `thin` means no posted price for a venue or caterer they asked for, fewer than two priced things, or under 60% priced. We try to leave 10% of the budget for tax, tips and fees. Things they will not give up start at a typical local price and are cut last.
+- What she gets, and every claim about her numbers, is worded once in `src/plan/gets.ts` for the pages and the emails.
+- `POST wishes` saves their number, guests and must-keeps on the free budget (`plan_budgets.keep`) and answers with the new offer.
+- The second search runs when a buyer opens the plan (`runMore` in `server/plan/budgets.ts`): lower-price queries, skipping vendors already found, kept per town for 30 days, inside `PLAN_BUDGET_DAILY_USD`. Needs the treg search. New vendors never replace a pick by themselves. To run one by hand: `POST /api/plan/resume` with the cron secret and `{"id":"<budget>","more":true}`.
+- How many real free budgets fit: `scripts/plan-offer-check.ts` (reads only). Browser tests: `tests/plan/browser/offer.mjs`, or everything with `all.sh`.
+- Checkout picture: `scripts/plan-product-photo.ts <site>`, then publish, then step 4.
+
+The $49 and $69 tiers include it, and it includes the $9 kit.
 - The free budget (town, guests, budget, date, vendors) moves in after payment. Math is in `src/plan/workspace.ts`, screens in `src/plan/planner.tsx`, storage in `server/plan/workspaces.ts`.
 - Unknown fees are listed to ask about and never guessed. A posted price stays marked as posted until the couple changes it to a quote.
 - Routes: `GET my-budget`, `GET/POST plan`, `POST claim`. A save from an out-of-date device gets a 409 and the newer copy.
 - Payment reminders are off until the couple ticks the box. The daily cron job sends them.
-- Before deploying: run steps 3 and 4 again (new table `plan_workspaces`, new columns, new Stripe product).
+- Before deploying: run steps 3 and 4 again (new column `keep` on `plan_budgets`, new product name in Stripe).
 
 ## $79 wedding website (/plan/website, /plan/my-plan#website, /w/<address>)
 The top tier. Includes everything else in the shop. The couple sets up on the Website and Guests tabs; guests see `/w/<address>`, built whole on the server from published fields only (`server/plan/sitepage.ts`). Rules are in `server/plan/sites.ts`, shared logic in `src/plan/site.ts`, screens in `src/plan/siteui.tsx`.
@@ -47,6 +56,8 @@ The top tier. Includes everything else in the shop. The couple sets up on the We
 
 ## Sales emails
 Rules are in `server/plan/followups.ts`, words in `server/plan/mail.ts`. Only people who agreed to tips and got a free budget. 9 AM to 7 PM where the wedding is, 24 hours apart, three in any 7 days, checked again just before sending. A purchase, refund, unsubscribe, bounce or past wedding date stops them.
+t1 to t3 and r1 end with what we can say about their own numbers (`say()` in `gets.ts`), and a link that opens those numbers on any device.
+
 | Email | Who and when |
 |---|---|
 | t1, t2, t3 | Free budget, nothing bought: 4, 48 and 96 hours |

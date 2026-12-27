@@ -3,24 +3,21 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import puppeteer from 'puppeteer-core'
 import { quoteFor, TIER_ORDER } from '../src/plan/catalog.js'
-import { samplePlan } from '../src/plan/samplePlan.js'
-import { book } from '../src/plan/workspace.js'
+import { buildWedding, startPlan, withKeep } from '../src/plan/build.js'
+import { sampleFound } from '../src/plan/samplePlan.js'
 
 const site = process.argv[2] ?? 'https://www.howardweddingrentals.com'
-let plan = samplePlan()
-// The sample after swapping to the simpler flowers, with two vendors booked, so every tab has something in it.
-plan = { ...plan, options: plan.options.map((o) => (o.id === 'f1' ? { ...o, status: 'considering' as const } : o.id === 'f2' ? { ...o, status: 'chosen' as const } : o)) }
-for (const id of ['v1', 'p1']) plan = book(plan, id)
-const me = { tier: 'budget', checkoutEnabled: true, testMode: false, mailEnabled: true, budgetsOpen: true, refundTerms: '', taxEnabled: false, supportEmail: '', verifiedEmail: true, quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, 'budget')])) }
+const plan = buildWedding(withKeep(startPlan(sampleFound(), 'sample', '2026-12-26'), ['photographers']))
+const me = { tier: 'budget', forSale: ['budget', 'website'], checkoutEnabled: true, testMode: false, mailEnabled: true, budgetsOpen: true, refundTerms: '', taxEnabled: false, supportEmail: '', verifiedEmail: true, quotes: Object.fromEntries(TIER_ORDER.map((t) => [t, quoteFor(t, 'budget')])) }
 
 const b = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--host-resolver-rules=MAP *.google-analytics.com 127.0.0.1, MAP *.googletagmanager.com 127.0.0.1, MAP *.facebook.net 127.0.0.1, MAP *.facebook.com 127.0.0.1'] })
 async function screen(tab: string, width: number, height: number, scale: number) {
   const t = await b.newPage(); await t.setViewport({ width, height, deviceScaleFactor: scale }); await t.setRequestInterception(true)
-  t.on('request', (r) => { const p = new URL(r.url()).pathname; if (!p.startsWith('/api/')) return void r.continue(); void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(p.endsWith('/me') ? me : p.endsWith('/plan') ? { id: 'sample', rev: 1, plan, waiting: null } : {}) }) })
+  t.on('request', (r) => { const p = new URL(r.url()).pathname; if (!p.startsWith('/api/')) return void r.continue(); void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(p.endsWith('/me') ? me : p.endsWith('/plan') ? { id: 'sample', rev: 1, plan, waiting: null, more: false } : {}) }) })
   await t.goto(`${site}/plan/my-plan#${tab}`, { waitUntil: 'load' }); await t.waitForSelector('.tabs', { timeout: 20000 }); await t.addStyleTag({ content: '*{outline:none!important}::-webkit-scrollbar{display:none}' }); await new Promise((r) => setTimeout(r, 900))
   const s = await t.screenshot({ encoding: 'base64' }); await t.close(); return `data:image/png;base64,${s}`
 }
-const [laptop, phone] = await Promise.all([screen('overview', 1120, 700, 2), screen('vendors', 390, 800, 2)])
+const [laptop, phone] = await Promise.all([screen('wedding', 1120, 700, 2), screen('wedding', 390, 800, 2)])
 const photo = `data:image/webp;base64,${readFileSync('public/plan/photo/reception.webp').toString('base64')}`
 async function compose(w: number, h: number, lap: number, top: number, out: string) {
   const t = await b.newPage(), ph = Math.round(lap * 0.265); await t.setViewport({ width: w, height: h })
@@ -33,5 +30,4 @@ async function compose(w: number, h: number, lap: number, top: number, out: stri
   await new Promise((r) => setTimeout(r, 500)); writeFileSync(out, await t.screenshot({ type: out.endsWith('jpg') ? 'jpeg' : 'webp', quality: 86 })); await t.close()
 }
 await compose(1200, 1200, 1010, 235, 'public/plan/product-planner.jpg')
-await compose(1200, 800, 960, 58, 'public/plan/product-planner-wide.webp')
 await b.close(); console.log('done')

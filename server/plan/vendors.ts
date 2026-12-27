@@ -76,7 +76,9 @@ export function settle(v: Named, k: Check | undefined, siteText: string): Vendor
 type Named = { name: string; town: string; state: string; website: string }
 
 export interface FindVendors {
-  (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void }): Promise<Vendor[]>
+  (o: { town: string; state: string; category: Pick; signal: AbortSignal; onSpend: (usd: number) => void; /** Set for the second search, for lower prices: websites we already have. */ skip?: string[] }): Promise<Vendor[]>
+  /** True when it can do that second search. */
+  second?: boolean
   /** Dollars to hold per search until its real cost is known. */
   reserve?: number
 }
@@ -86,13 +88,13 @@ export function withBackup(first: FindVendors, backup: FindVendors, backupReserv
   const usual = first.reserve
   const find: FindVendors = async (o) => {
     try { const r = await first(o); find.reserve = usual; return r } catch (e) {
-      if (o.signal.aborted || !/^no search results/.test(String((e as Error).message))) throw e
+      if (o.skip || o.signal.aborted || !/^no search results/.test(String((e as Error).message))) throw e
       console.error('plan budget: using the backup search', o.category, String((e as Error).message).slice(0, 80))
       find.reserve = backupReserve // hold the real price of the next ones, so the daily limit still holds
       return backup(o)
     }
   }
-  find.reserve = usual
+  find.reserve = usual; find.second = first.second
   return find
 }
 

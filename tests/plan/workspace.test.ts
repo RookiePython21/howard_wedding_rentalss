@@ -52,11 +52,6 @@ test('ways to save: real cheaper vendors with what is given up; must-haves and b
   const n = applyScenario(w, s); assert.equal(totals(n).estimated, scenarioTotal(w, s), 'using a version gives the total it showed')
   assert.ok(ideas(book(w, 'd1')).every((i) => i.cat.id !== 'djs')); assert.equal(scenarioTotal(w, { ...s, picks: { djs: 'drop' } }), totals(w).estimated - 1600_00)
 })
-test('offer page: the sentence about the two caterers is true', () => {
-  const w = samplePlan(), at = (id: string) => w.options.find((o) => o.id === id)!, page = readFileSync('src/plan/pages/BudgetPlanner.tsx', 'utf8')
-  const less = (at('c2').priceCents! - at('c1').priceCents!) / 100, more = Math.round((optionCost(at('c1'), w.guests).total! - optionCost(at('c2'), w.guests).total!) / 100)
-  assert.ok(page.includes(`${at('c1').name} quotes $${less} less per guest than ${at('c2').name}. Once its fees are in, it costs $${more} more.`))
-})
 test('guest count: only per-guest money moves; minimums and capacity are called out', () => {
   const w = plan([opt('caterers', 'food', { perGuest: true, priceCents: 50_00, minimumCents: 4000_00, status: 'chosen' }), opt('venues', 'barn', { priceCents: 3000_00, capacity: 110, status: 'chosen' })])
   const up = guestMath(w, 120); assert.deepEqual([up.delta, up.eachExtra, up.fixed, up.moving], [1000_00, 50_00, 3000_00, 6000_00]); assert.match(up.notes[0], /holds 110.*10 fewer/)
@@ -87,8 +82,4 @@ test('anything from outside is rebuilt: hostile and broken plans', () => {
   const bad = parseWorkspace({ ...w, evil: 1, town: '<b>', state: 'ZZ', budgetCents: -5, cats: [...w.cats, { id: 'own-a', label: 'Band', on: true }, { id: 'own-a', label: 'Copy' }, { id: '__proto__' }], options: [{ ...w.options[0], website: 'javascript:alert(1)', priceCents: 1e99, status: 'hacked', capacity: 1.5, payments: [{ cents: 'x', due: '2027-13-45' }] }, { cat: 'nope' }, { ...w.options[0] }], edits: { __proto__: { done: true } }, tasks: Array(500).fill({ label: 'x' }) })!
   assert.ok(!('evil' in bad)); assert.deepEqual([bad.town, bad.state, bad.budgetCents], ['', '', null]); assert.equal(bad.cats.length, 10); assert.equal(bad.options.length, 2); assert.notEqual(bad.options[0].id, bad.options[1].id)
   const o = bad.options[0]; assert.deepEqual([o.website, o.priceCents, o.status, o.capacity, o.payments[0].cents, o.payments[0].due], ['', null, 'open', null, 0, '']); assert.equal(bad.tasks.length, 80)
-})
-test('the picture on the $27 page: only flexible things change, and it ends inside the budget', async () => {
-  const { sampleResult } = await import('../../src/plan/result.js'), r = sampleResult()
-  assert.deepEqual(Object.keys(r.saves).sort(), ['djs', 'florists']); assert.ok(r.over > 0 && r.left > 0); assert.equal(r.before - r.after, r.saves.djs + r.saves.florists); assert.equal(Math.round((r.cheap - r.fair) / 100), 593)
 })

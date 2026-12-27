@@ -7,17 +7,19 @@ import { nextStep, type Go } from '../site'
 import { api, ApiError } from '../client'
 import { hasPlan } from '../catalog'
 import { longDate, type Workspace } from '../workspace'
+import { Wedding } from '../wedding'
 import { Budget, Guests, Messages, Overview, Paper, Payments, Save, TABS, Timeline, Vendors, type Tab } from '../planner'
 
-interface Loaded { id: string; rev: number; plan: Workspace; waiting: string | null }
+interface Loaded { id: string; rev: number; plan: Workspace; waiting: string | null; more: boolean }
 const day = () => new Date().toLocaleDateString('en-CA')
 type Any = Tab | 'website'
 const ALL: [Any, string][] = TABS.flatMap(([t, l]): [Any, string][] => (t === 'guests' ? [['guests', 'Guests'], ['website', 'Website']] : [[t, l]]))
-const fromHash = (): Any => ALL.find(([t]) => `#${t}` === window.location.hash)?.[0] ?? 'overview'
+const fromHash = (or: Any): Any => ALL.find(([t]) => `#${t}` === window.location.hash)?.[0] ?? or
 type State = 'saved' | 'saving' | 'offline'
 
 function Planner({ first }: { first: Loaded }) {
-  const [w, setW] = useState(first.plan), [tab, setTab] = useState<Any>(fromHash), [state, setState] = useState<State>('saved'), [note, setNote] = useState(''), [waiting, setWaiting] = useState(first.waiting), [copy, setCopy] = useState(0)
+  const home: Any = first.plan.options.length || first.waiting ? 'wedding' : 'overview' // someone who came only for the website has no vendors yet
+  const [w, setW] = useState(first.plan), [tab, setTab] = useState<Any>(() => fromHash(home)), [state, setState] = useState<State>('saved'), [note, setNote] = useState(''), [waiting, setWaiting] = useState(first.waiting), [more, setMore] = useState(first.more), [copy, setCopy] = useState(0)
   const today = day(), at = useRef({ rev: first.rev, w: first.plan, dirty: false, busy: false, timer: 0 }), tabs = useRef<HTMLDivElement>(null)
   const take = useCallback((r: { rev: number; plan: Workspace }) => { Object.assign(at.current, { rev: r.rev, w: r.plan, dirty: false }); setW(r.plan); setCopy((n) => n + 1) }, [])
   const push = useCallback(async () => {
@@ -31,12 +33,12 @@ function Planner({ first }: { first: Loaded }) {
   }, [first.id, take])
   const set = (n: Workspace) => { const a = at.current; a.w = n; a.dirty = true; setW(n); setNote(''); setState('saving'); clearTimeout(a.timer); a.timer = window.setTimeout(push, 700) }
   useEffect(() => {
-    const hide = () => { if (document.hidden) void push() }, leave = (e: BeforeUnloadEvent) => { if (at.current.dirty || at.current.busy) { void push(); e.preventDefault() } }, hash = () => setTab(fromHash())
+    const hide = () => { if (document.hidden) void push() }, leave = (e: BeforeUnloadEvent) => { if (at.current.dirty || at.current.busy) { void push(); e.preventDefault() } }, hash = () => setTab(fromHash(home))
     document.addEventListener('visibilitychange', hide); window.addEventListener('beforeunload', leave); window.addEventListener('hashchange', hash)
     return () => { document.removeEventListener('visibilitychange', hide); window.removeEventListener('beforeunload', leave); window.removeEventListener('hashchange', hash); void push() }
-  }, [push])
+  }, [push, home])
   // Vendors from a free search that is still running drop in when it finishes.
-  useEffect(() => { if (!waiting) return; const t = setInterval(() => { if (at.current.dirty || at.current.busy) return; void api<Loaded>('plan').then((r) => { if (at.current.dirty || at.current.busy) return; if (r.rev !== at.current.rev) take(r); setWaiting(r.waiting) }).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [waiting, take])
+  useEffect(() => { if (!waiting && !more) return; const began = Date.now(), t = setInterval(() => { if (at.current.dirty || at.current.busy || Date.now() - began > 20 * 60_000) return; void api<Loaded>('plan').then((r) => { if (at.current.dirty || at.current.busy) return; if (r.rev !== at.current.rev) take(r); setWaiting(r.waiting); setMore(r.more) }).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [waiting, more, take])
   useEffect(() => { const n = document.getElementById(`t-${tab}`), box = tabs.current; if (n && box) box.scrollLeft = n.offsetLeft - box.offsetLeft - (box.clientWidth - n.offsetWidth) / 2 }, [tab])
   const { me } = usePlan(), owns = me.tier === 'website', sells = !owns && me.forSale.includes('website'), site = useSite(owns), [sheet, setSheet] = useState(false), shown = ALL.filter(([t]) => t !== 'website' || owns || sells)
   useEffect(() => { if (!sheet) return; const end = () => setSheet(false); window.addEventListener('afterprint', end); const t = setTimeout(() => window.print(), 80); return () => { clearTimeout(t); window.removeEventListener('afterprint', end) } }, [sheet])
@@ -48,8 +50,8 @@ function Planner({ first }: { first: Loaded }) {
   return <><section className="hero dash planner noprint"><div className="wrap"><div className="dtop"><div><h1>Your wedding plan</h1><p className="under">{[w.town && `${w.town}${w.state ? `, ${w.state}` : ''}`, w.date && longDate(w.date), `${w.guests} guests`].filter(Boolean).join(' · ')}</p></div><div className="row"><span className="saved" role="status">{state === 'offline' || site.state === 'offline' ? 'Not saved yet' : state === 'saving' || site.state === 'saving' ? 'Saving…' : 'Saved'}</span><button className="btn alt" onClick={() => window.print()}>Print or save as PDF</button></div></div>
     <div className="tabs" ref={tabs} role="tablist" aria-label="Your plan">{shown.map(([t, l], i) => <button key={t} id={`t-${t}`} role="tab" className="chip" aria-selected={t === tab} aria-controls="panel" tabIndex={t === tab ? 0 : -1} onClick={() => go(t)} onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) go(keys[(i + d + keys.length) % keys.length]) }}>{l}</button>)}</div>
     {note && <p className="note" role="alert">{note}</p>}{waiting && <p className="note" role="status">We are still checking prices near {w.town}. Vendors will show up here in a few minutes.</p>}
-    {!waiting && !w.options.length && tab !== 'website' && !(owns && tab === 'guests') && <p className="note">Your plan has no vendors yet. <Link to="/plan/cost">Run the free search</Link>{w.town ? ` for ${w.town}` : ''} and they move in here, or add your own on the Vendors tab.</p>}
-    <div id="panel" role="tabpanel" aria-labelledby={`t-${tab}`} className="stack" key={`${tab}${copy}`}>{(tab === 'website' || (tab === 'guests' && owns)) && <>{site.note && <p className="note" role="alert">{site.note}</p>}{loading ? <p className="note" role="status">{site.note ? <button className="link" onClick={site.reload}>Try again</button> : 'Opening your website…'}</p> : setting ? <SetUp t={site} w={w} /> : tab === 'website' ? (owns ? <Website t={site} go={go} /> : <SiteCard />) : <GuestList t={site} w={w} set={set} print={() => setSheet(true)} go={go} />}</>}{tab === 'overview' && <div className="card next"><p className="hint">Do this next</p><h2>{step.title}</h2><p>{step.text}</p><button className="btn" onClick={() => hop(step.go)}>{step.button}</button></div>}{tab === 'website' ? null : tab === 'overview' ? <Overview {...p} go={go} /> : tab === 'budget' ? <Budget {...p} /> : tab === 'vendors' ? <Vendors {...p} /> : tab === 'save' ? <Save {...p} /> : tab === 'guests' ? <><Guests {...p} />{sells && <SiteCard />}</> : tab === 'payments' ? <Payments {...p} /> : tab === 'timeline' ? <Timeline {...p} /> : <Messages {...p} />}</div>
+    {!waiting && !w.options.length && tab !== 'website' && tab !== 'wedding' && !(owns && tab === 'guests') && <p className="note">Your plan has no vendors yet. <Link to="/plan/cost">Run the free search</Link>{w.town ? ` for ${w.town}` : ''} and they move in here, or add your own on the Vendors tab.</p>}
+    <div id="panel" role="tabpanel" aria-labelledby={`t-${tab}`} className="stack" key={`${tab}${copy}`}>{(tab === 'website' || (tab === 'guests' && owns)) && <>{site.note && <p className="note" role="alert">{site.note}</p>}{loading ? <p className="note" role="status">{site.note ? <button className="link" onClick={site.reload}>Try again</button> : 'Opening your website…'}</p> : setting ? <SetUp t={site} w={w} /> : tab === 'website' ? (owns ? <Website t={site} go={go} /> : <SiteCard />) : <GuestList t={site} w={w} set={set} print={() => setSheet(true)} go={go} />}</>}{tab === 'overview' && <div className="card next"><p className="hint">Do this next</p><h2>{step.title}</h2><p>{step.text}</p><button className="btn" onClick={() => hop(step.go)}>{step.button}</button></div>}{tab === 'website' ? null : tab === 'wedding' ? <Wedding w={w} set={set} more={more} /> : tab === 'overview' ? <Overview {...p} go={go} /> : tab === 'budget' ? <Budget {...p} /> : tab === 'vendors' ? <Vendors {...p} /> : tab === 'save' ? <Save {...p} /> : tab === 'guests' ? <><Guests {...p} />{sells && <SiteCard />}</> : tab === 'payments' ? <Payments {...p} /> : tab === 'timeline' ? <Timeline {...p} /> : <Messages {...p} />}</div>
     <div className="row" style={{ marginTop: 28 }}><Link to="/plan/order">My purchases and files</Link><button className="link" onClick={erase}>Erase my plan</button></div></div></section>{sheet && site.site ? <CatererPaper site={site.site} /> : <Paper w={w} today={today} />}</>
 }
 const SiteCard = () => <div className="card quiet"><h2>Let your guests fill in the count</h2><p>Text one link. Guests tap yes or no and pick a meal. You see the new headcount, and what it does to your budget, before you change anything.</p><div className="row"><Link className="btn" to="/plan/website">Preview our wedding website</Link></div><p className="hint" style={{ marginTop: 12 }}>What you already paid comes off the price.</p></div>

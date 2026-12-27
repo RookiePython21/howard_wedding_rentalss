@@ -33,6 +33,7 @@ export interface Workspace {
   version: 1; town: string; state: string; date: string; guests: number; budgetCents: number | null; startedOn: string; reminders: boolean
   cats: Category[]; options: Option[]; scenarios: Scenario[]; tasks: { id: string; label: string; due: string; done: boolean }[]; edits: Record<string, TaskEdit>
   /** Free searches already copied in. */ imported: string[]
+  /** The vendor we picked for each thing, so we can tell our picks from theirs. Null until the wedding is built. */ built: Record<string, string> | null
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 11).padEnd(9, '0')
@@ -41,7 +42,7 @@ export const blankOption = (cat: string): Option => ({ id: newId(), cat, name: '
 export function newWorkspace(o: { town?: string; state?: string; guests?: number; budgetCents?: number | null; date?: string; categories?: Pick[]; today: string }): Workspace {
   const on = o.categories ?? ['venues', 'caterers', 'photographers']
   return { version: 1, town: o.town ?? '', state: o.state ?? '', date: o.date ?? '', guests: o.guests ?? 100, budgetCents: o.budgetCents ?? null, startedOn: o.today, reminders: false,
-    cats: PICKS.map(([id, label]) => ({ id, label, on: on.includes(id), priority: 'nice', allocCents: null })), options: [], scenarios: [], tasks: [], edits: {}, imported: [] }
+    cats: PICKS.map(([id, label]) => ({ id, label, on: on.includes(id), priority: 'nice', allocCents: null })), options: [], scenarios: [], tasks: [], edits: {}, imported: [], built: null }
 }
 
 // ---- Bringing in the free budget ---------------------------------------------------------------
@@ -198,7 +199,7 @@ export function calendar(w: Workspace, today: string): string {
 }
 
 // ---- Messages ----------------------------------------------------------------------------------
-export const MESSAGES = [['quote', 'Ask for a full quote'], ['fees', 'Ask about missing fees'], ['flex', 'Ask what is flexible'], ['follow', 'Follow up'], ['no', 'Say no kindly']] as const
+export const MESSAGES = [['first', 'Ask if they are free'], ['quote', 'Ask for a full quote'], ['fees', 'Ask about missing fees'], ['flex', 'Ask what is flexible'], ['follow', 'Follow up'], ['no', 'Say no kindly']] as const
 export type MessageId = (typeof MESSAGES)[number][0]
 const ASK: Record<Pick, string> = {
   venues: 'Which tables, chairs, setup and cleanup are included? What is the rain plan, and how many guests can you hold?', caterers: 'Does the price per guest include staff, plates and drinks? Is there a food or drink minimum?', photographers: 'How many hours are included, and when would we get our photos?',
@@ -212,6 +213,8 @@ export function message(kind: MessageId, w: Workspace, o: Option, shareBudget: b
   const price = o.priceCents === null ? '' : `${plain(o.priceCents)}${o.highCents ? ` to ${plain(o.highCents)}` : ''}${o.perGuest ? ' per guest' : ''}`
   const hi = `Hi${o.name ? ` ${o.name}` : ''},`, bye = 'Thank you!'
   const text: Record<MessageId, [string, string[]]> = {
+    first: [w.date ? `Are you free on ${longDate(w.date)}?` : 'Are you taking wedding bookings?', [`We are getting married${where} ${when}, with about ${w.guests} guests.${price ? ` We saw your price of ${price} on your website.` : ' We found you online and like your work.'}`, `${w.date ? 'Are you free that day?' : 'Which dates do you still have open?'}${isPick(o.cat) ? ` ${ASK[o.cat]}` : ''}`,
+      k.total !== null ? `Our limit for this is about ${plain(k.total)}, with tax and fees. Could you send us your full price? If it comes to more, what could we change to stay under?` : 'Could you send us your full price, with tax and fees?']],
     quote: [`Wedding quote for ${w.guests} guests`, [`We are getting married${where} ${when}, with about ${w.guests} guests.${w.date ? ' Are you open that day?' : ''}`, `Could you send us a full quote?${isPick(o.cat) ? ` ${ASK[o.cat]}` : ''}`, `Please list each fee on its own line, including ${(missing.length ? missing : ['delivery', 'sales tax']).join(', ')}. We would also like to know the deposit, when the balance is due and your cancellation terms.${aim}`]],
     fees: ['A few questions about your price', [`${price ? `We have your price as ${price}.` : 'We are looking at your prices.'} Before we compare, could you tell us which of these are included and what the others cost?`, (missing.length ? missing : ['delivery', 'setup', 'sales tax']).map((f) => `- ${f[0].toUpperCase()}${f.slice(1)}`).join('\n'), `This is for about ${w.guests} guests${w.date ? ` ${when}` : ''}.`]],
     flex: ['Is there a package closer to our budget?', [`We like your work${price ? ` and have your price as ${price}` : ''}.${aim || ' It is a little more than we planned to spend.'}`, 'Is there a smaller package, a different day or something we could leave out that would bring the price down? If so, please tell us what would change.', 'If the price is firm, we understand.']],
@@ -251,6 +254,7 @@ export function parseWorkspace(v: unknown): Workspace | null {
     scenarios: list(o.scenarios, MAX.scenarios).map((s) => ({ id: id(s.id), name: text(s.name, 60) || 'Plan', guests: int(s.guests, 5000) || guests, picks: Object.fromEntries(Object.entries(obj(s.picks)).filter(([k, p]) => ids.has(k) && typeof p === 'string' && /^[\w-]{1,40}$/.test(p))) as Record<string, string> })),
     tasks: list(o.tasks, MAX.tasks).map((t) => ({ id: unique(t.id), label: text(t.label, 120), due: cleanDate(t.due), done: !!t.done })),
     edits: Object.fromEntries(Object.entries(obj(o.edits)).filter(([k]) => /^[\w-]{1,50}$/.test(k)).slice(0, 60).map(([k, e]) => { const x = obj(e); return [k, { ...(typeof x.due === 'string' ? { due: cleanDate(x.due) } : {}), ...(x.done ? { done: true } : {}), ...(x.hidden ? { hidden: true } : {}) }] })),
+    built: o.built && typeof o.built === 'object' ? Object.fromEntries(Object.entries(obj(o.built)).filter(([k, p]) => ids.has(k) && typeof p === 'string' && /^[\w-]{1,40}$/.test(p))) as Record<string, string> : null,
     imported: Array.isArray(o.imported) ? o.imported.filter((x): x is string => typeof x === 'string' && /^[\w-]{1,60}$/.test(x)).slice(-40) : [] }
 }
 /** Same number the free budget used, so a couple never sees two different totals. */

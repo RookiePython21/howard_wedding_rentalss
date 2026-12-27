@@ -5,6 +5,7 @@ import type { Db, Q, Row } from './db.js'
 import { sha, sign } from './security.js'
 import { testOf, type Arm, type TestId } from '../../src/plan/subjects.js'
 import { enqueue, type Template } from './mail.js'
+import { offerOn } from './workspaces.js'
 import { parseWorkspace, type Workspace } from '../../src/plan/workspace.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import type { BudgetResult } from '../../src/plan/budget.js'
@@ -30,7 +31,7 @@ export const zoneOf = (state?: string | null) => ZONES[state ?? ''] ?? 'America/
 export const goodHour = (state: string | null | undefined, now: Date) => { const h = Number(now.toLocaleString('en-US', { timeZone: zoneOf(state), hour: 'numeric', hourCycle: 'h23' })); return h >= 9 && h < 19 }
 
 /** Has the buyer done anything in the planner beyond opening it? */
-export const used = (w: Workspace | null) => !!w && (w.tasks.length > 0 || w.scenarios.length > 0 || Object.keys(w.edits).length > 0 || w.options.some((o) => o.basis !== 'posted' || o.status !== 'open' || o.payments.length > 0 || o.fees.some((f) => f.state !== 'unknown')))
+export const used = (w: Workspace | null) => !!w && (w.tasks.length > 0 || w.scenarios.length > 0 || Object.keys(w.edits).length > 0 || w.options.some((o) => o.basis !== 'posted' || (o.status !== 'open' && !(o.status === 'chosen' && w.built?.[o.cat] === o.id)) || o.payments.length > 0 || o.fees.some((f) => f.state !== 'unknown')))
 
 interface Facts { id: string; email: string; start: Date | null; existing: boolean; budget: Row | null; orders: Row[]; plan: Workspace | null; /** First seen using the planner. */ usedAt: Date | null; /** Their wedding website, once set up. */ site: Row | null; websiteForSale: boolean; sent: Row[] }
 async function factsFor(q: Q, c: Config, id: string): Promise<Facts | null> {
@@ -55,7 +56,7 @@ function stopped(f: Facts, now: Date): boolean {
   return (!!date && date < now.toISOString().slice(0, 10)) || f.orders.some((o) => o.status === 'processing' || o.refunded_cents > 0 || ['refunded', 'disputed'].includes(o.status))
 }
 /** The one email this person should get now, if any. */
-export function nextFor(f: Facts, now: Date): { template: Template; payload: object } | null {
+export function nextFor(f: Facts, now: Date, c: Config): { template: Template; payload: object } | null {
   if (stopped(f, now)) return null
   const hours = (d: Date | string) => (now.getTime() - new Date(d).getTime()) / HOUR, had = (t: Template) => f.sent.some((m) => m.template === t)
   if (f.sent.some((m) => hours(m.at) < 24) || f.sent.filter((m) => hours(m.at) < 168).length >= 3) return null
@@ -70,7 +71,7 @@ export function nextFor(f: Facts, now: Date): { template: Template; payload: obj
   if (unpaid && !had(help)) {
     const age = hours(unpaid.created_at)
     if (age < 24) return null // give them a day to come back on their own
-    if (age < 168) return { template: help, payload: help === 'r2' ? price : {} }
+    if (age < 168) return { template: help, payload: help === 'r2' ? price : theirs(f, c) }
   }
   if (f.sent.some((m) => ['r1', 'r2'].includes(m.template) && hours(m.at) < 48)) return null
   if (paid.length) {
@@ -88,8 +89,10 @@ export function nextFor(f: Facts, now: Date): { template: Template; payload: obj
   if (!step || hours(f.start) < step[1]) return null
   const b = f.budget, r = b?.result as BudgetResult | null
   const per = (r?.rows.find((x) => x.category === 'caterers')?.vendors ?? []).flatMap((v) => (v.unit === 'per_guest' && v.low ? [v.low] : []))
-  return { template: step[0], payload: { town: b?.town, guests: b?.guests, perGuest: per.length ? Math.min(...per) : null, venue: !b || (b.categories as string[]).includes('venues'), existing: f.existing } }
+  return { template: step[0], payload: { town: b?.town, guests: b?.guests, perGuest: per.length ? Math.min(...per) : null, venue: !b || (b.categories as string[]).includes('venues'), existing: f.existing, ...theirs(f, c) } }
 }
+/** Their own numbers, and a link that opens them on any device. The link ends when the free budget is erased. */
+const theirs = (f: Facts, c: Config) => ({ offer: f.budget ? offerOn(f.budget) : null, ...(f.budget ? { token: sign({ k: 'budget', b: f.budget.id, exp: new Date(f.budget.created_at).getTime() + 30 * 24 * HOUR }, c.signingSecret) } : {}) })
 
 /** Even split: the subject sent less often so far goes next. A tie is broken by the person, so nobody always gets the same side. */
 async function armFor(q: Q, test: TestId | null, id: string): Promise<Arm> {
@@ -112,7 +115,7 @@ export async function queueFollowups(db: Db, c: Config, now = new Date()): Promi
     if (!goodHour(p.state, now)) continue
     n += await db.tx(async (q) => {
       await q.query(`select id from plan_customers where id=$1 for update`, [p.id])
-      const f = await factsFor(q, c, p.id), next = f && nextFor(f, now)
+      const f = await factsFor(q, c, p.id), next = f && nextFor(f, now, c)
       if (!next) return 0
       // One that was canceled before it left does not block the rest of the series.
       await q.query(`delete from plan_mail where dedupe=$1 and status='canceled'`, [`${next.template}:${p.id}`])
@@ -129,7 +132,7 @@ export async function maySend(db: Db, c: Config, m: Row, now = new Date()): Prom
   if (!c.followupsEnabled || !c.postalAddress) return 'wait'
   const f = await factsFor(db, c, m.customer_id)
   if (!f || now.getTime() - new Date(m.created_at).getTime() > 48 * HOUR) return 'stop'
-  const next = nextFor({ ...f, sent: f.sent.filter((x) => x.template !== m.template) }, now)
+  const next = nextFor({ ...f, sent: f.sent.filter((x) => x.template !== m.template) }, now, c)
   if (!next || next.template !== m.template) return 'stop'
   m.payload = { ...m.payload, ...next.payload } // prices and details as they are now, not as they were when it was queued
   return goodHour(f.budget?.state, now) ? 'send' : 'wait'

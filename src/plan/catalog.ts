@@ -15,9 +15,9 @@ export const TIERS: Record<Tier, {
     formats: ['Venue-Kit.xlsx (Excel workbook)', 'Venue-Kit-Example.xlsx (filled example)', 'Tour.pdf (two printable pages)', 'Emails.txt (five messages to copy)', 'Companion-Kit.html (moves your free report into the kit)'],
   },
   budget: {
-    rank: 2, name: 'Personalized Wedding Budget & Vendor Planner', short: 'my plan', totalCents: 2700, route: '/plan/budget-planner',
-    summary: 'Your free budget, turned into a plan you can work from.',
-    formats: ['Your own planner page, on any phone or computer', 'A summary you can print or save as a PDF', 'A calendar file with your due dates', 'Everything in the Venue & Budget Kit (Excel workbook, tour sheet and emails)'],
+    rank: 2, name: 'Your Wedding, Built to Your Budget', short: 'my plan', totalCents: 2700, route: '/plan/budget-planner',
+    summary: 'A local vendor for each thing you need, inside your number.',
+    formats: ['Your own wedding plan page, on any phone or computer', 'A copy you can print or save as a PDF', 'A calendar file with your due dates', 'Everything in the Venue & Budget Kit (Excel workbook, tour sheet and emails)'],
   },
   planner: {
     rank: 3, name: 'Wedding Command Center', short: 'planner', totalCents: 4900, route: '/plan/planner',
@@ -72,7 +72,7 @@ export const hasPlan = (t: OwnedTier) => !!t && TIERS[t].rank >= TIERS.budget.ra
 
 export function buyLabel(q: Quote): string {
   if (q.owned) return q.target === 'website' ? 'Open our website' : q.target === 'budget' ? 'Open my plan' : 'Open my files'
-  if (q.target === 'budget') return `Unlock My Personal Wedding Plan · ${usd(q.dueCents)}`
+  if (q.target === 'budget') return `Show me my wedding · ${usd(q.dueCents)}`
   if (q.target === 'website') return q.prior ? `Add our website · ${usd(q.dueCents)}` : `Get our website · ${usd(q.dueCents)}`
   if (q.prior) return q.target === 'complete' ? `Add the handoff pack · ${usd(q.dueCents)}` : `Upgrade for ${usd(q.dueCents)}`
   return `Get the ${TIERS[q.target].short === 'handoff pack' ? 'bundle' : TIERS[q.target].short} · ${usd(q.dueCents)}`

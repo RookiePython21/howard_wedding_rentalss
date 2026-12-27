@@ -1,21 +1,59 @@
-// The couple's own free-budget numbers beside the paid planner. Never says "over budget" unless their average really is.
-import { dollars, PICK_LABEL, span, verdict, type Summary } from './budget'
+// The $27 offer, worked out from the couple's own free search. She is asked to pay only when her wedding fits her number.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { api, ApiError, track } from './client'
+import { dollars, PICK_LABEL, span, verdict, type Pick, type Summary } from './budget'
+import { offerOf, type Offer } from './build'
+import { creditLine } from './catalog'
+import { GETS, say } from './gets'
+import { sampleFound } from './samplePlan'
+import { BuyButton, NumberField, photo, usePlan } from './ui'
+import { Keep, PlanCard } from './wedding'
 
-export function pitch(s: Summary | null): { title: [string, string]; text: string } {
-  const v = s ? verdict(s) : null
-  if (v?.kind === 'under' || v?.kind === 'close') return { title: ['You have a budget.', 'Now keep it.'], text: 'Get a personalized plan to compare vendors, catch surprise fees before you sign and book each vendor with confidence.' }
-  return { title: ['Your dream wedding doesn’t have to', 'break your budget.'], text: 'Get a personalized plan to compare vendors, uncover hidden expenses and find ways to bring your wedding within budget.' }
+export interface Latest { id: string | null; status: string; summary: Summary | null; offer: Offer | null }
+export const Gets = () => <ul className="gets">{GETS.map(([t]) => <li key={t}>{t}</li>)}</ul>
+
+/** Her number, guest count and what she will not give up. `auto` saves as she goes, for the wait. */
+export function Wishes({ cats, budget, guests, keep: first, auto, onSaved, button = 'Check again, free' }: { cats: Pick[]; budget: number | null; guests: number; keep: Pick[]; auto?: boolean; onSaved: (l: Latest) => void; button?: string }) {
+  const [money, setMoney] = useState(budget), [n, setN] = useState<number | null>(guests), [keep, setKeep] = useState(first), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), touched = useRef(false)
+  const send = async () => { setBusy(true); setMsg(''); try { const r = await api<Latest>('wishes', { budget: money ? Math.round(money) : null, ...(auto ? {} : { guests: n || guests }), keep }); setMsg('Saved.'); onSaved(r) } catch (e) { setMsg((e as ApiError).message) } setBusy(false) }
+  useEffect(() => { if (!auto || !touched.current) return; const t = setTimeout(() => void send(), 600); return () => clearTimeout(t) }, [money, keep]) // eslint-disable-line react-hooks/exhaustive-deps
+  const did = <T,>(f: (v: T) => void) => (v: T) => { touched.current = true; f(v) }
+  return <form className="wishes" onSubmit={(e) => { e.preventDefault(); if (!money) return setMsg('Enter the total you hope to spend.'); void send() }} noValidate>
+    <div className={auto ? undefined : 'duo'}><div className="field"><NumberField label="What do you hope to spend in total?" money value={money} onChange={did(setMoney)} /></div>{!auto && <div className="field"><NumberField label="Guests" value={n} max={5000} onChange={setN} /></div>}</div>
+    <Keep cats={cats.map((id) => ({ id, label: PICK_LABEL[id] }))} keep={keep} onKeep={did(setKeep)} />
+    {!auto && <button className="btn" disabled={busy}>{busy ? 'Checking…' : button}</button>}<p role="status" className={msg === 'Saved.' || !msg ? 'hint' : 'err'} style={{ margin: msg ? '10px 0 0' : 0 }}>{auto && msg === 'Saved.' ? 'Saved. We’ll build around that.' : msg}</p></form>
 }
-/** A made-up couple, always labeled as an example. */
-const Example = () => <><p className="hint">Example</p><table className="ledger"><tbody><tr><th scope="row">Estimated wedding cost</th><td>$24,750</td></tr><tr><th scope="row">Wedding budget</th><td>$20,000</td></tr><tr className="sum"><th scope="row">Over budget by about</th><td>$4,750</td></tr></tbody></table><p style={{ margin: '14px 0 0' }}>Your plan shows your own numbers, from your town and guest count.</p></>
-export function Numbers({ s, detail }: { s: Summary | null; detail?: boolean }) {
-  if (!s) return <Example />
+
+/** The main button: buy when it fits, otherwise the free step that comes first. Owners always get their plan. */
+export function MainCta({ o }: { o: Offer | null }) {
+  const { me } = usePlan()
+  if (me.quotes.budget.owned || o?.state === 'fits') return <BuyButton tier="budget" />
+  return o && (o.state === 'short' || o.state === 'nobudget') ? <a className="btn" href="#wishes">{say(o).cta}</a> : <Link className="btn" to="/plan/cost">{say(o).cta}</Link>
+}
+export const stickyFor = (o: Offer | null, owned: boolean): ReactNode => (owned ? null : o?.state === 'fits' ? <a className="btn" href="#buy-budget">{say(o).cta}</a> : <MainCta o={o} />)
+
+export function OfferHero({ l, onSaved, children }: { l: Latest | null; onSaved: (l: Latest) => void; children?: ReactNode }) {
+  const { me } = usePlan(), o = l?.offer ?? null, s = say(o), q = me.quotes.budget, sample = useMemo(() => offerOf(sampleFound(), ['photographers']), []), fits = o?.state === 'fits', asks = !q.owned && (o?.state === 'short' || o?.state === 'nobudget')
+  const cats = l?.summary?.rows.map((r) => r.category) ?? []
+  useEffect(() => { if (fits) track('offer_view', 'budget') }, [fits])
+  const form = o && <Wishes key={`${o.budget}:${o.guests}:${o.keep}`} cats={cats} budget={o.budget === null ? null : o.budget / 100} guests={o.guests} keep={o.keep} onSaved={onSaved} button={o.state === 'nobudget' ? 'Check my number, free' : undefined} />
+  const terms = q.owned ? 'You already own this.' : q.prior ? creditLine(q) : fits ? 'One payment. No subscription.' : 'The check is free. You pay $27 only if your wedding fits.'
+  return <section className="hero photo offer" style={photo('reception')}><div key={o ? `${o.state}:${o.total}` : 'none'} className={`wrap cols h${o ? ' swapin' : ''}`}><div className="intro"><h1>{s.title[0]} <em>{s.title[1]}</em></h1><p className="lede">{s.text}</p>
+      {asks ? <>{s.notes.length > 0 && <ul className="facts">{s.notes.map((x) => <li key={x}>{x}</li>)}</ul>}<div id="wishes" className="sheet">{form}</div><div id="main-cta" /></> : <>
+        {o?.state === 'thin' ? <ul className="facts">{s.notes.map((x) => <li key={x}>{x}</li>)}</ul> : <><p className="getshead">For $27, one time, you get:</p><Gets /></>}
+        <div id="main-cta" className="row"><MainCta o={o} /></div><p className="hint">{terms}</p></>}</div>
+    <div>{fits ? <><PlanCard o={o!} />{s.notes.filter((x) => !x.startsWith('That leaves')).map((x) => <p key={x} className="note" style={{ margin: '12px 0 0' }}>{x}</p>)}<details className="sheet tweak"><summary>Change my number, guests or what I’ll keep</summary>{form}</details></> : asks ? <div className="sheet"><h2 style={{ fontSize: 26 }}>If it fits, here’s what $27 gets you</h2><Gets /></div> : <PlanCard o={sample} sample />}{children}</div></div></section>
+}
+
+/** What local vendors charge on average, against her own budget. */
+export function Numbers({ s }: { s: Summary }) {
   const v = verdict(s), n = s.total.counted, all = s.rows.length, rest = s.rows.filter((r) => !r.range).map((r) => PICK_LABEL[r.category].toLowerCase())
-  if (!n) return <p style={{ margin: 0 }}>None of the vendors we found near {s.town} post prices. Your plan starts with their contact details and a message that asks each one for a full quote.</p>
+  if (!n) return <p style={{ margin: 0 }}>None of the vendors we found near {s.town} post prices. Your email has their contact details and a message that asks each one for a full quote.</p>
   return <><table className="ledger"><tbody>
-    {detail && s.rows.map((r) => <tr key={r.category}><th scope="row">{PICK_LABEL[r.category]}<br /><span className="hint">{r.range ? (r.range.priced === 1 ? 'From the only posted price' : `Average of ${r.range.priced} posted prices`) : r.found ? 'No posted prices found' : 'No vendors found'}</span></th><td>{r.range ? `${dollars(r.range.mean)}` : '–'}</td></tr>)}
-    <tr className={s.budget === null ? 'sum' : undefined}><th scope="row">{n < all ? `Estimated cost for ${n} of ${all} things` : 'Estimated cost'}</th><td>{dollars(s.total.mean)}</td></tr>
+    {s.rows.map((r) => <tr key={r.category}><th scope="row">{PICK_LABEL[r.category]}<br /><span className="hint">{r.range ? (r.range.priced === 1 ? 'From the only posted price' : `Average of ${r.range.priced} posted prices`) : r.found ? 'No posted prices found' : 'No vendors found'}</span></th><td>{r.range ? `${dollars(r.range.mean)}` : '–'}</td></tr>)}
+    <tr className={s.budget === null ? 'sum' : undefined}><th scope="row">{n < all ? `Average cost for ${n} of ${all} things` : 'Average cost'}</th><td>{dollars(s.total.mean)}</td></tr>
     {s.budget !== null && <><tr><th scope="row">Your wedding budget</th><td>{dollars(s.budget)}</td></tr><tr className="sum"><th scope="row">{v.kind === 'over' ? 'Over budget by about' : 'Left for everything else'}</th><td>{dollars(v.by)}</td></tr></>}
   </tbody></table>
-    <p className="hint" style={{ margin: '12px 0 0' }}>Likely range {span(s.total)} for {s.guests} guests near {s.town}, {s.state}. These come from posted prices, not quotes.{rest.length ? ` There was no price for ${rest.join(', ')}, so the full cost will be higher.` : ''}{v.kind === 'close' ? ' The top of that range is over your budget.' : ''}</p></>
+    <p className="hint" style={{ margin: '12px 0 0' }}>Likely range {span(s.total)} for {s.guests} guests near {s.town}, {s.state}. These come from posted prices, not quotes.{rest.length ? ` There was no price for ${rest.join(', ')}, so the full cost will be higher.` : ''}</p></>
 }

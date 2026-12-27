@@ -10,7 +10,7 @@ import {
 } from './workspace'
 
 export interface PanelProps { w: Workspace; set: (w: Workspace) => void; today: string }
-export const TABS = [['overview', 'Overview'], ['budget', 'Budget'], ['vendors', 'Vendors'], ['save', 'Ways to save'], ['guests', 'Guests'], ['payments', 'Payments'], ['timeline', 'Timeline'], ['messages', 'Messages']] as const
+export const TABS = [['wedding', 'My wedding'], ['overview', 'Overview'], ['budget', 'Budget'], ['vendors', 'Vendors'], ['save', 'Ways to save'], ['guests', 'Guests'], ['payments', 'Payments'], ['timeline', 'Timeline'], ['messages', 'Messages']] as const
 export type Tab = (typeof TABS)[number][0]
 
 const money = (c: number | null) => (c === null ? '–' : usd(Math.round(c / 100) * 100).replace('$-', '-$'))

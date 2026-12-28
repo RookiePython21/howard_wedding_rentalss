@@ -6,7 +6,7 @@ import { Closing, Faq, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
 import { api } from '../client'
 import { buildWedding, startPlan, withKeep } from '../build'
 import { GETS } from '../gets'
-import { heroKey, MainCta, OfferHero, stickyFor, type Latest } from '../offer'
+import { heroKey, MainCta, OfferHero, Relief, stickyFor, type Latest } from '../offer'
 import { sampleFound } from '../samplePlan'
 import { Wedding } from '../wedding'
 import { budgetToken } from '../PlanEntry'
@@ -26,6 +26,7 @@ export default function BudgetPlanner() {
   const o = l?.offer ?? null, wait = l?.wait
   return <Shell title="Your Whole Wedding, Built to Fit Your Budget" description="We pick a local vendor for each thing you need, built around your number. Prices, phone numbers, backups and emails ready to send. Check free first, then $27, one time." sticky={sticky}>
     <OfferHero l={l} onSaved={saved}>{l?.status === 'working' && <p className="note" role="status" style={{ marginTop: 12 }}>We’re still checking prices near you. This page updates when we’re done.</p>}{note && <p className="note" style={{ marginTop: 12 }}>{note}</p>}</OfferHero>
+    <Relief things={l?.summary?.rows.length ?? wait?.cats.length} />
     <section id="see"><div className="wrap planner"><h2>This is what opens when you buy</h2><p>Try it. Swap a vendor and watch the total. This couple and these vendors are made up. Yours are real and near your town.</p><div className="stack"><Wedding w={w} set={setW} demo /></div></div></section>
     <section><div className="wrap"><h2>How it works</h2><ol className="steps">{STEPS.map(([t, x]) => <li key={t}><h3>{t}</h3><p>{x}</p></li>)}</ol></div></section>
     <section><div className="wrap cols e"><div><h2>Everything you get</h2><div className="stack">{GETS.map(([t, x]) => <div key={t}><h3>{t}</h3><p style={{ margin: 0 }}>{x}</p></div>)}</div></div><PurchaseBox tier="budget" action={<MainCta o={o} wait={wait} />} /></div></section>

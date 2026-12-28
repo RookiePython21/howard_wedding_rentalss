@@ -30,7 +30,7 @@ export function render(template: Template, p: Row, c: Config): Mail {
   const promo = (step: string) => link(`/plan/budget-planner?${utm('planner', step)}${p.token ? `#b=${p.token}` : ''}`)
   // The last part of each sales email: what we can say about their own numbers. A wedding we could not price is never offered for money.
   const o = (p.offer ?? null) as Offer | null, mine = say(o), sold = sells(o)
-  const close = (step: string) => `${mine.title.join(' ')} ${mine.text}${mine.help ? ` ${mine.help}` : ''}${mine.notes.length ? ` ${mine.notes.join(' ')}` : ''}${sold ? `\n\nFor $27, one time, you see who they are. You get each vendor's price, phone number and website, backups, a second search for lower prices, and an email to each one, already written.` : ''}\n\n${mine.cta}:\n${promo(step)}`
+  const close = (step: string) => `${mine.title.join(' ')} ${mine.text}${mine.help ? ` ${mine.help}` : ''}${mine.notes.length ? ` ${mine.notes.join(' ')}` : ''}${sold ? `\n\nFor $27, one time, we take the hunting and the price chasing off your hands. You see who they are, with each vendor's price, phone number and website. You also get backups, a second search for lower prices, and an email to each one, already written.` : ''}\n\n${mine.cta}:\n${promo(step)}`
   const foot = `\n\nThe Howard Wedding Rentals team\n\nYou're getting planning tips and offers because you asked us for a free wedding budget.\nUnsubscribe: ${link(`/api/plan/unsubscribe?t=${p.unsubscribe}`)}\nHoward Wedding Rentals, ${c.postalAddress}`
   // The website emails. `due` and `paid` are cents, worked out from what this person owns just before sending.
   const site = (step: string) => link(`/plan/website?${utm('website', step)}`)

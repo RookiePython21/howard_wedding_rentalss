@@ -6,7 +6,7 @@ import { api, ApiError, track } from './client'
 import { dollars, PICK_LABEL, span, verdict, type Pick, type Summary } from './budget'
 import { offerOf, type Offer } from './build'
 import { creditLine } from './catalog'
-import { EARLY, GETS, say, sayWait, sells, sellsEarly, type Wait } from './gets'
+import { EARLY, GETS, legwork, say, sayWait, sells, sellsEarly, type Wait } from './gets'
 import { sampleFound } from './samplePlan'
 import { BuyButton, NumberField, photo, usePlan } from './ui'
 import { Keep, PlanCard } from './wedding'
@@ -15,6 +15,29 @@ export interface Latest { id: string | null; status: string; summary: Summary | 
 /** What to say now: about her finished search, or the one still running. */
 const words = (o: Offer | null, w?: Wait | null) => (!o && w ? sayWait(w) : say(o))
 export const Gets = () => <ul className="gets">{GETS.map(([t]) => <li key={t}>{t}</li>)}</ul>
+
+/** Where the planning numbers come from. Each was read on its own page on December 28, 2026. */
+const HARD: [string, string, string, string][] = [
+  ['528 hours', 'is how long the average couple spends planning a wedding.', 'Minted study of 2,000 people, 2019', 'https://www.foxnews.com/lifestyle/engaged-couples-spend-an-enormous-amount-of-time-planning-their-weddings-study-finds'],
+  ['52%', 'of couples picked the word “stressful” to describe planning.', 'Zola survey, 2025', 'https://www.zola.com/expert-advice/2025-wedding-trends-zolas-first-look-report-data-deep-dive'],
+  ['60%', 'say their top stress is making a real budget match what they see online.', 'Zola survey, 2026', 'https://www.zola.com/expert-advice/the-first-look-report-2026'],
+]
+const SWAPS: [string, string][] = [
+  ['Search for vendors one website at a time', 'One picked for each thing you need'],
+  ['Call and email just to learn a price', 'Posted prices and phone numbers in one place'],
+  ['Redo the math every time a price changes', 'The total updates by itself'],
+  ['Start over when someone is booked', 'Swap in a backup with one tap'],
+  ['Stare at a blank email', 'Copy, paste and send'],
+]
+/** The stress she has now, next to what the plan takes off her. `things` is how many she asked about. */
+export function Relief({ things = 7 }: { things?: number }) {
+  const k = legwork(things)
+  return <section id="relief"><div className="wrap"><h2>This should be the happy part</h2><p>You’re engaged. Then come the searching, the calls and the math. We can take a lot of that off you.</p>
+    <table className="relief"><thead><tr><th scope="col">On your own</th><th scope="col">With your $27 plan</th></tr></thead><tbody>{SWAPS.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}
+      <tr className="sum"><td>{k.time[0].toUpperCase() + k.time.slice(1)} of checking</td><td>Usually under 5 minutes</td></tr></tbody></table>
+    <p className="hint">We list up to five vendors for each thing. For {things} things, that’s up to {k.vendors}. We guessed 10 minutes for each one. Your free list shows who we found. The $27 plan picks from them to fit your number, lines up backups and writes your emails. You still send them, meet the vendors and choose who to book.</p>
+    <ul className="hard">{HARD.map(([n, t, by, url]) => <li key={n}><strong>{n}</strong><span>{t}</span><a className="hint" href={url} target="_blank" rel="noreferrer">{by}</a></li>)}</ul></div></section>
+}
 
 /** Her number, guest count and what she will not give up. `auto` only asks what to keep and saves as she goes, for the wait. */
 export function Wishes({ cats, budget, guests, keep: first, auto, onSaved, button = 'Check again, free' }: { cats: Pick[]; budget: number | null; guests: number; keep: Pick[]; auto?: boolean; onSaved: (l: Latest) => void; button?: string }) {

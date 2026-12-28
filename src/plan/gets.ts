@@ -5,16 +5,18 @@ import type { Pick } from './budget.js'
 
 /** Everything in the $27 plan. The top of the page, the checkout box and the emails all use this list. */
 export const GETS: [string, string][] = [
-  ['A local vendor for each thing you need', 'Real businesses near your town. We pick one for each thing on your list, to fit your number or get as close as local prices allow.'],
-  ['Their price, phone number and website', 'Every price is one the vendor posts online. You can open the page we found it on.'],
-  ['What matters most to you stays in', 'Tell us what you won’t give up. We find the savings somewhere else first.'],
-  ['Backups, in case one is booked', 'We line up the next choice wherever we find more than one price. Swap with one tap and the total updates.'],
-  ['A second search for lower prices', 'After you buy, we search again for vendors who charge less. New ones show up in your plan.'],
-  ['An email to each vendor, already written', 'It has your date, your guest count and your limit. Copy it, paste it, send it.'],
-  ['A planner for quotes, payments and dates', 'Track every quote, deposit and due date. See what 10 more guests would cost.'],
-  ['A venue workbook and tour sheet', 'An Excel workbook to compare venues, and two pages to print for your tours.'],
+  ['No more hunting. We pick your vendors', 'Real businesses near your town, one for each thing on your list. We fit them to your number, or get as close as local prices allow.'],
+  ['No chasing prices. They’re all in one place', 'Each vendor’s posted price, phone number and website. You can open the page we found the price on.'],
+  ['No giving up what you love most', 'Tell us what matters most to you. It stays in, and we find the savings somewhere else first.'],
+  ['No starting over if someone’s booked', 'We line up the next choice wherever we find more than one price. Swap with one tap and the total updates.'],
+  ['No bargain hunting. We search again', 'After you buy, we look for vendors who charge less. New ones show up in your plan.'],
+  ['No blank emails. Yours are written', 'There’s one for each vendor, with your date, your guest count and your limit. Copy it, paste it, send it.'],
+  ['No digging for quotes and due dates', 'Track every quote, deposit and due date in one place. See what 10 more guests would cost.'],
+  ['No guessing on tours. Bring our checklist', 'An Excel workbook to compare venues, and two pages to print for your tours.'],
 ]
 const big = (cents: number) => usd(Math.round(cents / 100) * 100)
+/** The checking we save her: we list up to five vendors for each thing. Ten minutes each is our own estimate, and the page says so. */
+export const legwork = (things: number) => { const vendors = things * 5, h = Math.max(1, Math.floor(vendors / 6)); return { vendors, time: h === 1 ? 'about an hour' : `about ${h} hours` } }
 export const list = (xs: string[], word = 'and') => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${word} ${xs.at(-1)}`)
 const low = (xs: string[]) => xs.map((x) => (x === 'DJ' ? x : x.toLowerCase()))
 
@@ -29,13 +31,14 @@ export const sellsEarly = (w: Wait | null | undefined): boolean => !!w && w.cats
 export const EARLY = 'We’re still checking prices, so you won’t see your total first, and it may come out over your number. If too few vendors post prices to build your plan, we refund you automatically.'
 export function sayWait(w: Wait): Say {
   if (!sellsEarly(w)) return { title: ['We’re checking prices', `near ${w.town}.`], text: 'You asked about one thing. To see a whole wedding built to your number, run the free search again with everything you need.', notes: [], cta: 'Run the free search again' }
-  return { title: w.budget ? ['Let’s build your', `${big(w.budget)} wedding.`] : ['Let’s build', 'your wedding.'], text: `We’ll pick your vendors near ${w.town} for ${w.guests} guests, and get as close to your number as local prices allow.`, notes: [], cta: 'Build my wedding, $27' }
+  const k = legwork(w.cats.length)
+  return { title: ['You’re getting married!', 'Let us do the stressful part.'], text: `Finding vendors. Chasing prices. Making it fit ${w.budget ? big(w.budget) : 'your budget'}. Checking ${k.vendors} vendors yourself could take ${k.time}. We do it in minutes.`, notes: [], cta: 'Build my wedding, $27' }
 }
 /** What we can say about a finished free search. */
 export function say(o: Offer | null): Say {
-  if (!o) return { title: ['Your whole wedding,', 'built to fit your budget.'], text: 'Tell us your town and your number. We’ll check if it works for free.', notes: [], cta: 'Check my budget for free' }
+  if (!o) return { title: ['You’re getting married!', 'Let us do the stressful part.'], text: 'Finding vendors. Chasing prices. Making it all fit your budget. We do that in minutes. Start with a free check of your number.', notes: [], cta: 'Check my budget for free' }
   const missing = o.missing.length ? [`Nobody we found posts a price for ${list(low(o.missing), 'or')}, so that’s not in the total.`] : [], n = o.lines.length
-  if (o.state === 'fits') return { title: o.total > o.budget! * 0.95 ? [`We got your wedding to ${big(o.total)}.`, `That’s just under ${big(o.budget!)}.`] : [`Your ${big(o.budget!)} wedding is possible.`, o.missing.length ? 'We built most of it.' : 'We built it.'], text: `We picked ${n} vendors near ${o.town} for ${o.guests} guests. At their posted prices, they come to ${big(o.total)}.`, cta: 'Show me my wedding, $27',
+  if (o.state === 'fits') return { title: o.total > o.budget! * 0.95 ? [`We got your wedding to ${big(o.total)}.`, `That’s just under ${big(o.budget!)}.`] : [`Your ${big(o.budget!)} wedding is possible.`, o.missing.length ? 'We built most of it.' : 'We built it.'], text: `We picked ${n} vendors near ${o.town} for ${o.guests} guests. At their posted prices, they come to ${big(o.total)}. You didn’t have to call anyone.`, cta: 'Show me my wedding, $27',
     notes: [...missing, ...(o.squeezed.length ? [`To fit your number, we had to pick a lower price for ${list(low(o.squeezed))} too.`] : []), o.total > o.budget! * 0.95 ? 'Tax, tips and fees are not in posted prices, so they could put you over.' : `That leaves ${big(o.budget! - o.total)} for ${o.missing.length ? 'that, plus ' : ''}tax, tips and fees, which posted prices leave out.`] }
   if (o.state === 'short') return { title: [`The closest we found is ${big(o.total)}.`, `That’s ${big(o.total - o.budget!)} over your number.`], text: `We picked ${n} vendors near ${o.town} for ${o.guests} guests, at the lowest prices we found. Your plan helps you work on the gap.`, cta: 'Show me my wedding, $27',
     help: `When you buy, we search again for lower prices. The email we write to each vendor asks what they can do for your budget. We can’t promise it gets to ${big(o.budget!)}.`,

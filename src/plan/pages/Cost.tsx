@@ -5,7 +5,7 @@ import { trackFreeBudget } from '../../services/analytics'
 import { api, ApiError, attribution, loadDraft, newDraft, prerendering, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, type Pick } from '../budget'
 import { EARLY, sells, sellsEarly, type Wait } from '../gets'
-import { heroKey, MainCta, Numbers, OfferHero, stickyFor, Wishes, type Latest } from '../offer'
+import { heroKey, MainCta, Numbers, OfferHero, Relief, stickyFor, Wishes, type Latest } from '../offer'
 import { NOTICE, NOTICE_VERSION } from '../notice'
 import { meantEmail } from '../emailTypo'
 
@@ -76,6 +76,7 @@ function Working({ job, onDone }: { job: Job; onDone: (d: Done) => void }) {
     <div id="working" className="sheet after"><div role="status"><h2>{sent ? 'Your free budget is ready' : `Checking prices near ${wait.town}`}</h2>
       <p>{sent ? <>We’re emailing it to {to}.</> : slow ? <>This one is taking longer than usual. We’ll email {to} as soon as it’s done.</> : <>This usually takes a few minutes. You can close this page. We’ll email {to}.</>}</p>
       {!sent && <><progress value={s.done} max={s.total} aria-label="Price check" /><p className="hint" style={{ margin: 0 }}>{s.done} of {s.total} done</p></>}</div><FixEmail id={id} onFixed={setEmail} /></div></OfferHero>
+    {early && !me.quotes.budget.owned && <Relief things={wait.cats.length} />}
     {early && !me.quotes.budget.owned && <section><div className="wrap cols e"><div className="sheet"><h2 style={{ fontSize: 26 }}>What matters most to you?</h2><p>Tell us what to protect, and we’ll save somewhere else first.</p><Wishes auto cats={wait.cats} budget={wait.budget && wait.budget / 100} guests={wait.guests} keep={[]} onSaved={() => undefined} /></div>
       <PurchaseBox tier="budget" action={<MainCta o={null} wait={wait} />}><p>{EARLY}</p></PurchaseBox></div></section>}</>
 }
@@ -132,7 +133,7 @@ export default function Cost() {
   const [done, setDone] = useState<Done | null>(null), { offer = null } = done?.l ?? {}, saved = useCallback((l: Latest) => { setDone((d) => d && { ...d, l }); window.scrollTo(0, 0) }, [])
   const sticky = useSticky(done || job ? '#main-cta' : '#build', done ? stickyFor(offer, false) : job ? stickyFor(null, false, job.wait) : <a className="btn" href="#intake">Get my free budget</a>, heroKey(offer, job?.wait))
   return <Shell title="How Much Will My Wedding Cost? Free Local Budget" description="Enter your town and guest count and pick what you need. We check what local wedding vendors post and email you an approximate budget with the vendor list. Free." sticky={sticky}>
-    {done ? <><OfferHero l={done.l} onSaved={saved} /><Sent d={done} />{sells(offer) && <section><div className="wrap" style={{ maxWidth: 720 }}><PurchaseBox tier="budget" action={<MainCta o={offer} />}><p><Link to="/plan/budget-planner#see">See an example first</Link></p></PurchaseBox></div></section>}</> : job ? <Working job={job} onDone={setDone} /> :
+    {done ? <><OfferHero l={done.l} onSaved={saved} /><Sent d={done} />{sells(offer) && <Relief things={done.l.summary!.rows.length} />}{sells(offer) && <section><div className="wrap" style={{ maxWidth: 720 }}><PurchaseBox tier="budget" action={<MainCta o={offer} />}><p><Link to="/plan/budget-planner#see">See an example first</Link></p></PurchaseBox></div></section>}</> : job ? <Working job={job} onDone={setDone} /> :
     <section className="hero photo fill" style={photo('reception')}><div className="wrap cols h"><div className="intro">
       <p className="eye">Free vendor list and wedding budget</p><h1>What will your <em>wedding cost?</em></h1><p className="lede">Tell us your town and what you need. We email you a free list of vendors near you with the prices they post, and an estimate of your total.</p>
       <div className="row"><a className="btn up" href="#intake">Get my free budget</a><Dialog label="See an example" title="A real example">{(close) => <><Example /><div className="row"><button className="btn" onClick={() => { close(); setTimeout(() => document.querySelector<HTMLInputElement>('#town')?.focus(), 50) }}>Get my free budget</button></div></>}</Dialog></div>

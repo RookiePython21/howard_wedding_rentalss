@@ -54,7 +54,7 @@ interface Job { id: string; email: string; wait: Wait }
 function Working({ job, onDone }: { job: Job; onDone: (d: Done) => void }) {
   const { id, wait } = job, { me } = usePlan(), [email, setEmail] = useState(job.email), [s, setS] = useState({ status: 'working', done: 0, total: wait.cats.length }), [slow, setSlow] = useState(false)
   const now = useRef(email); now.current = email
-  useEffect(() => { window.scrollTo(0, 0) }, [])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [])
   useEffect(() => {
     if (s.status !== 'working') return
     const began = Date.now(); let stop = false, timer = 0
@@ -70,7 +70,7 @@ function Working({ job, onDone }: { job: Job; onDone: (d: Done) => void }) {
   }, [id, s.status])
   const sent = s.status === 'sent'
   // A short pause lets an answer she just gave get saved first.
-  useEffect(() => { if (!sent) return; const t = setTimeout(() => void api<Latest>('my-budget').then((l) => { if (l.summary) { onDone({ l, id, email: now.current }); setTimeout(() => window.scrollTo(0, 0), 60) } }).catch(() => undefined), 900); return () => clearTimeout(t) }, [sent, id, onDone])
+  useEffect(() => { if (!sent) return; const t = setTimeout(() => void api<Latest>('my-budget').then((l) => { if (l.summary) { onDone({ l, id, email: now.current }); setTimeout(() => window.scrollTo({ top: 0, behavior: 'instant' }), 60) } }).catch(() => undefined), 900); return () => clearTimeout(t) }, [sent, id, onDone])
   const l: Latest = { id, status: 'working', summary: null, offer: null, wait }, to = email ? <strong style={{ overflowWrap: 'anywhere' }}>{email}</strong> : 'you', early = sellsEarly(wait)
   return <><OfferHero l={l} onSaved={() => undefined} eye={<p className="eye">Your free budget is on its way by email.</p>}>
     <div id="working" className="sheet after"><div role="status"><h2>{sent ? 'Your free budget is ready' : `Checking prices near ${wait.town}`}</h2>
@@ -130,7 +130,7 @@ const cameBack = () => { const was = first; first = false; return was && !preren
 export default function Cost() {
   const [job, setJob] = useState<Job | null>(null)
   useEffect(() => { if (!cameBack()) return; void api<Latest>('my-budget').then((l) => { if (l.id && l.summary) setDone({ l, id: l.id, email: '' }); else if (l.id && l.wait) setJob({ id: l.id, email: '', wait: l.wait }) }).catch(() => undefined) }, [])
-  const [done, setDone] = useState<Done | null>(null), { offer = null } = done?.l ?? {}, saved = useCallback((l: Latest) => { setDone((d) => d && { ...d, l }); window.scrollTo(0, 0) }, [])
+  const [done, setDone] = useState<Done | null>(null), { offer = null } = done?.l ?? {}, saved = useCallback((l: Latest) => { setDone((d) => d && { ...d, l }); window.scrollTo({ top: 0, behavior: 'instant' }) }, [])
   const sticky = useSticky(done || job ? '#main-cta' : '#build', done ? stickyFor(offer, false) : job ? stickyFor(null, false, job.wait) : <a className="btn" href="#intake">Get my free budget</a>, heroKey(offer, job?.wait))
   return <Shell title="How Much Will My Wedding Cost? Free Local Budget" description="Enter your town and guest count and pick what you need. We check what local wedding vendors post and email you an approximate budget with the vendor list. Free." sticky={sticky}>
     {done ? <><OfferHero l={done.l} onSaved={saved} /><Sent d={done} />{sells(offer) && <Relief things={done.l.summary!.rows.length} />}{sells(offer) && <section><div className="wrap" style={{ maxWidth: 720 }}><PurchaseBox tier="budget" action={<MainCta o={offer} />}><p><Link to="/plan/budget-planner#see">See an example first</Link></p></PurchaseBox></div></section>}</> : job ? <Working job={job} onDone={setDone} /> :

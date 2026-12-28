@@ -60,7 +60,8 @@ export function MainCta({ o, wait }: { o: Offer | null; wait?: Wait | null }) {
   // On the free page itself a router link would do nothing, so load it again for an empty form.
   return pathname === '/plan/cost' ? <a className="btn" href="/plan/cost">{text}</a> : <Link className="btn" to="/plan/cost">{text}</Link>
 }
-export const stickyFor = (o: Offer | null, owned: boolean, wait?: Wait | null): ReactNode => (owned ? null : sells(o) || (!o && sellsEarly(wait)) ? <a className="btn" href="#buy-budget">{words(o, wait).cta}</a> : <MainCta o={o} wait={wait} />)
+/** Follows her down the page. It does what the main button does, so one tap opens checkout. */
+export const stickyFor = (o: Offer | null, owned: boolean, wait?: Wait | null): ReactNode => (owned ? null : <MainCta o={o} wait={wait} />)
 
 export const heroKey = (o: Offer | null, wait?: Wait | null) => (o ? `${o.state}:${o.total}` : wait ? 'wait' : 'none')
 export function OfferHero({ l, onSaved, eye, children }: { l: Latest | null; onSaved: (l: Latest) => void; /** Above the headline. */ eye?: ReactNode; children?: ReactNode }) {

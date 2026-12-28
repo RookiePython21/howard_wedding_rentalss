@@ -47,7 +47,7 @@ export function Shell({ title, description, noindex, sticky, children }: { title
   )
 }
 
-export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
+export function BuyButton({ tier, alt, say }: { tier: Tier; alt?: boolean; /** Words for the button in place of the usual ones. The price is added. */ say?: string }) {
   const { me, ready, failed, refresh } = usePlan(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const go = useNavigate(); const q = me.quotes[tier]
   const { pathname } = useLocation()
   const [early, setEarly] = useState(false) // tapped before the price loaded: carry on once it has, unless a credit changed it
@@ -56,7 +56,7 @@ export function BuyButton({ tier, alt }: { tier: Tier; alt?: boolean }) {
   if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
   if (ready && !me.forSale.includes(tier)) return <p className="note">This is not on sale right now. <Link to="/plan/budget-planner">See the $27 wedding plan</Link></p>
   if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free budget is open now. <Link to="/plan/cost">Get your free budget</Link></p>
-  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
+  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : say ? `${say} · ${usd(q.dueCents)}` : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
   async function buy() {
     setBusy(true); setErr(''); if (q.prior) track('upgrade_click', tier)
     const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution() })
@@ -108,7 +108,8 @@ export function Dialog({ label, title, children, full, variantClass = 'btn alt' 
 }
 
 /** Bottom button on phones. Appears only after the main one has scrolled away. */
-export function useSticky(target: string, node: ReactNode): ReactNode {
+/** `version` changes when the target is drawn again, so the new one is watched. */
+export function useSticky(target: string, node: ReactNode, version = ''): ReactNode {
   const [show, setShow] = useState(false)
   useEffect(() => {
     const n = document.querySelector(target); if (!n) return
@@ -118,7 +119,7 @@ export function useSticky(target: string, node: ReactNode): ReactNode {
     const m = new MutationObserver(calc); m.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     document.addEventListener('focusin', calc); document.addEventListener('focusout', calc)
     return () => { o.disconnect(); m.disconnect(); document.removeEventListener('focusin', calc); document.removeEventListener('focusout', calc) }
-  }, [target])
+  }, [target, version])
   return show ? <div className="sticky">{node}</div> : null
 }
 

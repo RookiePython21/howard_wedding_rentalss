@@ -1,7 +1,7 @@
 // All /api/plan/* routes as Web-standard handlers, so Vercel, local dev and the tests run the same code.
 import Stripe from 'stripe'
 import { body, fail, ip, json, limited, origin, viewer, type Ctx, type Deps } from './http.js'
-import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, upsertCustomer } from './orders.js'
+import { applyCharge, applySession, entitlements, Mismatch, ownedTier, reconcile, refundUnbuilt, upsertCustomer } from './orders.js'
 import { cleanAttribution, cleanEmail, newId, newToken, safeEqual, safePath, sha, sign, unsign } from './security.js'
 import { drainMail, enqueue } from './mail.js'
 import { CONSENT_PURPOSE, CONSENT_TEXT_VERSION, maySend, queueEraseNotices, queueFollowups } from './followups.js'
@@ -13,7 +13,7 @@ import { syncAdSpend } from './adspend.js'
 import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, WEBSITE_REFUND, type Tier } from '../../src/plan/catalog.js'
 export type { Deps } from './http.js'
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
-import { openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
+import { offerOn, openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
 import { hostedUntil } from '../../src/plan/site.js'
 import { guestPage, queueSiteMail, SITE_GET, SITE_POST } from './sites.js'
 import { cleanDate, longDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
@@ -95,6 +95,10 @@ async function checkout(x: Ctx) {
   const attribution = cleanAttribution(b.attribution) // the browser sends the last paid click, for seven days
   const returnPath = safePath(b.returnPath, TIERS[target].route)
 
+  // The $27 plan may be bought while the free search runs. Once we know we cannot price it, it is not for sale.
+  const search = target === 'budget' ? (await x.db.query(`select b.* from plan_sessions s join plan_budgets b on b.id=s.budget_id where s.id_hash=$1`, [v!.hash])).rows[0] : null, early = search?.status === 'working'
+  if (search && offerOn(search)?.state === 'thin') return fail(409, 'too_few', `Too few vendors near ${search.town} post their prices, so we can’t build your plan. You have not been charged.`)
+
   type Out = { res: Response } | { o: any; expire: string[] } // eslint-disable-line @typescript-eslint/no-explicit-any
   const out = await x.db.tx<Out>(async (q) => {
     // One checkout at a time per person, so two tabs cannot both spend the same credit.
@@ -125,12 +129,12 @@ async function checkout(x: Ctx) {
       payment_intent_data: { metadata: { app: 'hwr_plan', plan_order_id: id }, description: quote.prior ? `${TIERS[target].name} (upgrade from ${TIERS[quote.prior].name})` : TIERS[target].name },
       automatic_tax: { enabled: x.config.taxEnabled },
       submit_type: 'pay', expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
-      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}${target === 'website' ? ` Your website is hosted until ${longDate(hostedUntil(new Date()).toISOString().slice(0, 10))}. It does not renew.` : ''}${promise ? ` ${promise}` : ''}` } },
+      custom_text: { submit: { message: `One payment, no subscription. For one wedding, shared with your partner and helpers.${quote.prior ? ` The $${(quote.paidCents / 100).toFixed(0)} you paid earlier is already taken off.` : ''}${target === 'website' ? ` Your website is hosted until ${longDate(hostedUntil(new Date()).toISOString().slice(0, 10))}. It does not renew.` : ''}${early ? ` We are still checking prices near ${search!.town}, so you will not see your total first, and it may come out over your number. If too few vendors post prices to build your plan, we refund you automatically.` : ''}${promise ? ` ${promise}` : ''}` } },
       success_url: `${origin(x)}/plan/order?order=${id}`, cancel_url: `${origin(x)}${returnPath}?checkout=canceled`,
     }
     await q.query(
-      `insert into plan_orders(id,customer_id,session_hash,idempotency_key,target,prior,currency,subtotal_cents,status,checkout_params,return_path,attribution) values($1,$2,$3,$4,$5,$6,$7,$8,'creating',$9,$10,$11)`,
-      [id, v!.customerId, v!.hash, key, target, quote.prior, CURRENCY, quote.dueCents, JSON.stringify(params), returnPath, JSON.stringify(attribution)])
+      `insert into plan_orders(id,customer_id,session_hash,idempotency_key,target,prior,currency,subtotal_cents,status,checkout_params,return_path,attribution,early_budget) values($1,$2,$3,$4,$5,$6,$7,$8,'creating',$9,$10,$11,$12)`,
+      [id, v!.customerId, v!.hash, key, target, quote.prior, CURRENCY, quote.dueCents, JSON.stringify(params), returnPath, JSON.stringify(attribution), early ? search!.id : null])
     await linkOrder(q, id)
     await q.query(`insert into plan_events(dedupe,name,session_hash,order_id,sku,route,creative,attribution) values($1,'checkout_start',$2,$3,$4,$5,$6,$7)`, [`start:${id}`, v!.hash, id, target, returnPath, attribution.utm_content ?? null, JSON.stringify(attribution)])
     return { o: { id, status: 'creating', checkout_params: JSON.parse(JSON.stringify(params)) }, expire: pending.map((p) => p.checkout_id).filter(Boolean) }
@@ -177,6 +181,7 @@ async function webhook(x: Ctx) {
 
 async function afterPaid(x: Ctx, orderId: string) {
   await drainMail(x.db, x.config, 1, `receipt:${orderId}`).catch(() => undefined)
+  await keepPromise(x) // the search may have ended while they were typing their card number
   if (x.config.live && x.config.metaCapiToken && x.config.metaPixelId) {
     const o = (await x.db.query(`select * from plan_orders where id=$1`, [orderId])).rows[0]
     // No name, email or wedding details: click ID and order value only.
@@ -231,7 +236,9 @@ async function optIn(x: Ctx, b: Record<string, unknown>, customerId: string, ses
 /** The browser asks not to be tracked. */
 const optedOut = (x: Ctx) => x.req.headers.get('sec-gpc') === '1' || x.req.headers.get('dnt') === '1'
 const budgetsOpen = (x: Ctx) => !!(x.findVendors && x.config.budgetDailyUsd > 0 && x.config.mailKey && x.config.mailFrom)
-const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch((e) => console.error('plan budget: run failed', String((e as Error).message).slice(0, 200))))
+const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch((e) => console.error('plan budget: run failed', String((e as Error).message).slice(0, 200))).then(() => keepPromise(x)))
+/** Refunds anyone who paid before their search ended and turned out to be in a town we cannot price. */
+const keepPromise = async (x: Ctx) => { try { if (await refundUnbuilt(x.db, x.stripe, x.config)) await drainMail(x.db, x.config, 5) } catch (e) { console.error('plan refund: check failed', String((e as Error).message).slice(0, 200)) } }
 
 /** Free town budget. Answers at once; the search runs on and the budget goes out by email. */
 async function budget(x: Ctx) {
@@ -285,7 +292,7 @@ async function budgetProgress(x: Ctx) {
 const nudge = async (x: Ctx, id: string) => { if (!(await limited(x.db, 'budget-kick', id, 1, 60))) startBudget(x, id) }
 async function myBudget(x: Ctx) {
   const { v } = await viewer(x, false)
-  return json((v && await latestSummary(x, v.hash)) ?? { id: null, status: 'none', summary: null, offer: null })
+  return json((v && await latestSummary(x, v.hash)) ?? { id: null, status: 'none', summary: null, offer: null, wait: null })
 }
 /** Their number, what they will not give up and their guest count, for the budget open in this browser. Answers with the new offer. Free, as often as they like. */
 async function wishes(x: Ctx) {
@@ -410,7 +417,7 @@ async function runJobs(x: Ctx) {
   await x.db.query(`update plan_mail set status='retry' where status='sending' and created_at < now() - interval '15 minutes'`)
   const reminders = await queueReminders(x.db)
   const queued = await queueFollowups(x.db, x.config) + await queueEraseNotices(x.db, x.config) + await queueSiteMail(x.db)
-  const late = await alertLate(x)
+  const late = await alertLate(x), refunded = await refundUnbuilt(x.db, x.stripe, x.config)
   const mail = await drainMail(x.db, x.config, 20, undefined, (m) => maySend(x.db, x.config, m))
   for (const id of await budgetUpkeep(x)) startBudget(x, id)
   await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase','replies','hosting','partner') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
@@ -418,7 +425,7 @@ async function runJobs(x: Ctx) {
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
   // Meta being down must not hold up anything above. The dashboard shows when spend was last read.
   const spend = x.config.metaAdsToken && !(await limited(x.db, 'ad-spend', 'all', 1, 3 * 3600)) ? await syncAdSpend(x.db, x.config).catch((e) => { console.error('plan ad spend: not read', String((e as Error).message).slice(0, 200)); return null }) : null
-  return { reconciled, reminders, queued, late, mail, spend }
+  return { reconciled, reminders, queued, late, refunded, mail, spend }
 }
 
 async function admin(x: Ctx) {

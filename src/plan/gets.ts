@@ -1,6 +1,7 @@
 // The words for the $27 product, in one place: what she gets, and what we can honestly say about her own numbers.
 import { usd } from './catalog.js'
 import type { Offer } from './build.js'
+import type { Pick } from './budget.js'
 
 /** Everything in the $27 plan. The top of the page, the checkout box and the emails all use this list. */
 export const GETS: [string, string][] = [
@@ -20,6 +21,16 @@ const low = (xs: string[]) => xs.map((x) => (x === 'DJ' ? x : x.toLowerCase()))
 export interface Say { title: [string, string]; text: string; /** For a total over their number: how the plan helps, and what we cannot promise. */ help?: string; /** Extra facts she should know before she pays. */ notes: string[]; cta: string }
 /** Shown with a price: a wedding that fits, or the closest we found with the gap in plain sight. Never one we could not price. */
 export const sells = (o: Offer | null | undefined): o is Offer & { state: 'fits' | 'short' } => o?.state === 'fits' || o?.state === 'short'
+/** A free search that is still running. She sees the offer right away: most people leave before the search ends. */
+export interface Wait { town: string; guests: number; budget: number | null; cats: Pick[] }
+/** One thing is not a wedding we can build, and we know that before the search ends. */
+export const sellsEarly = (w: Wait | null | undefined): boolean => !!w && w.cats.length > 1
+/** Said under the button until we know her total. The server keeps this promise by itself (refundUnbuilt in server/plan/orders.ts). */
+export const EARLY = 'We’re still checking prices, so you won’t see your total first, and it may come out over your number. If too few vendors post prices to build your plan, we refund you automatically.'
+export function sayWait(w: Wait): Say {
+  if (!sellsEarly(w)) return { title: ['We’re checking prices', `near ${w.town}.`], text: 'You asked about one thing. To see a whole wedding built to your number, run the free search again with everything you need.', notes: [], cta: 'Run the free search again' }
+  return { title: w.budget ? ['Let’s build your', `${big(w.budget)} wedding.`] : ['Let’s build', 'your wedding.'], text: `We’ll pick your vendors near ${w.town} for ${w.guests} guests, and get as close to your number as local prices allow.`, notes: [], cta: 'Build my wedding, $27' }
+}
 /** What we can say about a finished free search. */
 export function say(o: Offer | null): Say {
   if (!o) return { title: ['Your whole wedding,', 'built to fit your budget.'], text: 'Tell us your town and your number. We’ll check if it works for free.', notes: [], cta: 'Check my budget for free' }

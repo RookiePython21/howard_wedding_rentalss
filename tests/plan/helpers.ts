@@ -30,6 +30,8 @@ export class FakeStripe {
     expire: async (id: string) => { const s = this.sessions.get(id); if (s.status !== 'open') throw new Error('not open'); s.status = 'expired'; return s },
   } }
   charges: any = { retrieve: async (id: string) => structuredClone(this.charge.get(id)) }
+  refunded: any[] = []; refundError: any = null
+  refunds: any = { create: async (p: any, o: any) => { if (this.refundError) throw this.refundError; if (!this.refunded.some((r) => r.key === o.idempotencyKey)) this.refunded.push({ ...p, key: o.idempotencyKey }); return { id: 're_1' } } }
   pay(id: string, email: string, status = 'paid') {
     const s = this.sessions.get(id); const n = id.split('_')[2]
     const ch = { id: `ch_${n}`, amount: s.amount_total, amount_refunded: 0, payment_intent: `pi_${n}`, metadata: { app: 'hwr_plan' }, balance_transaction: { fee: Math.round(s.amount_total * 0.029) + 30 } }

@@ -37,6 +37,49 @@ test('buying before the search ends: the plan opens at once and vendors arrive l
     const late = (await b.call('GET', 'plan')).body; assert.equal(late.waiting, null); assert.ok(late.plan.options.length > 5); assert.equal(late.plan.guests, 90, 'their change is kept'); assert.ok(late.rev > saved.body.rev)
   } finally { s.end() }
 })
+/** A search that waits until `go` is called, then finds `found`. */
+const paused = async (found: Record<string, Vendor[]>) => { let go!: () => void; const gate = new Promise<void>((r) => { go = r }), s = await shop(gate); s.deps.findVendors = async ({ category }) => { await gate; return found[category] ?? [] }; return { ...s, go } }
+const orders = async (s: Awaited<ReturnType<typeof shop>>) => (await s.db.query(`select * from plan_orders order by created_at`)).rows
+
+test('the offer is there during the search, and buying early is kept when the plan can be built', async () => {
+  const s = await paused(data); try {
+    const b = s.browser(); await b.call('POST', 'budget', ask); const now = (await b.call('GET', 'my-budget')).body
+    assert.deepEqual(now.wait, { town: 'Springfield', guests: 100, budget: 400000, cats: ask.categories }); assert.equal(now.offer, null)
+    const { s: paid } = await s.complete(b, 'budget', 2700, 'c@x.com'); assert.match(paid.params.custom_text.submit.message, /still checking prices near Springfield.*refund you automatically/)
+    const receipt = s.mails.find((m) => /building your wedding plan/.test(m.subject)); assert.match(receipt.text, /still checking prices/)
+    s.go(); await s.settled(); const [o] = await orders(s); assert.ok(o.early_budget && o.early_done_at); assert.equal(s.stripe.refunded.length, 0); assert.equal((await b.call('GET', 'my-budget')).body.wait, null)
+  } finally { s.end() }
+})
+test('bought early in a town we cannot price: refunded once, told why, and access closes', async () => {
+  const s = await paused({ djs: data.djs }); try {
+    const b = s.browser(); await b.call('POST', 'budget', ask); await s.complete(b, 'budget', 2700, 'c@x.com'); s.go(); await s.settled()
+    assert.equal(s.stripe.refunded.length, 1); assert.deepEqual([s.stripe.refunded[0].payment_intent, s.stripe.refunded[0].amount], ['pi_1', undefined])
+    const m = s.mails.filter((x) => x.subject === 'We refunded your $27'); assert.equal(m.length, 1); assert.match(m[0].text, /Too few vendors near Springfield/); assert.equal(m[0].to[0], 'c@x.com')
+    await s.browser().call('GET', 'cron', undefined, { authorization: 'Bearer cron-secret' }); assert.equal(s.stripe.refunded.length, 1); assert.equal(s.mails.filter((x) => x.subject === 'We refunded your $27').length, 1)
+    s.stripe.charge.get('ch_1').amount_refunded = 2700; await s.hook('charge.refunded', { id: 'ch_1' }); assert.equal((await b.call('GET', 'plan')).status, 401)
+    const again = await b.buy('budget', 2700); assert.equal(again.status, 409); assert.equal(again.body.code, 'too_few')
+  } finally { s.end() }
+})
+test('paying just after the search ended with too few prices is refunded too', async () => {
+  const s = await paused({ djs: data.djs }); try {
+    const b = s.browser(); await b.call('POST', 'budget', ask); const r = await b.buy('budget', 2700); s.go(); await s.settled(); assert.equal(s.stripe.refunded.length, 0)
+    await s.hook('checkout.session.completed', s.stripe.pay(r.body.url.split('/').pop(), 'c@x.com')); assert.equal(s.stripe.refunded.length, 1)
+  } finally { s.end() }
+})
+test('a refund that fails is tried again and the owner hears once; an unfinished search is refunded after a day', async () => {
+  const s = await paused({}); const cron = () => s.browser().call('GET', 'cron', undefined, { authorization: 'Bearer cron-secret' }); try {
+    const b = s.browser(); await b.call('POST', 'budget', ask); await s.complete(b, 'budget', 2700, 'c@x.com'); await cron(); assert.equal(s.stripe.refunded.length, 0, 'still searching')
+    await s.db.query(`update plan_orders set paid_at=now()-interval '25 hours'`); s.stripe.refundError = new Error('no permission'); await cron(); await cron()
+    assert.equal(s.mails.filter((x) => x.subject === 'A plan refund needs you').length, 1); assert.equal((await orders(s))[0].early_done_at, null)
+    s.stripe.refundError = null; await cron(); assert.equal(s.stripe.refunded.length, 1); assert.match(s.mails.find((x) => /We refunded/.test(x.subject)).text, /didn't finish/); s.go(); await s.settled()
+  } finally { s.end() }
+})
+test('an early buyer who upgraded is never refunded by the machine', async () => {
+  const s = await paused({ djs: data.djs }); try {
+    const b = s.browser(); await b.call('POST', 'budget', ask); await s.complete(b, 'budget', 2700, 'c@x.com'); await s.complete(b, 'planner', 2200, 'c@x.com'); s.go(); await s.settled()
+    assert.equal(s.stripe.refunded.length, 0); await s.browser().call('GET', 'cron', undefined, { authorization: 'Bearer cron-secret' }); assert.equal(s.mails.filter((x) => x.subject === 'A plan refund needs you').length, 1); assert.match((await orders(s))[0].review, /refund by hand/)
+  } finally { s.end() }
+})
 test('two devices: the older copy is refused and gets the newer one', async () => {
   const s = await shop(); try {
     const a = s.browser(); await s.complete(a, 'budget', 2700, 'c@x.com'); const p = (await a.call('GET', 'plan')).body, b = await signIn(s, 'c@x.com')
@@ -69,7 +112,7 @@ test('email link shows the numbers on another device but never opens a purchase'
 })
 test('a second search adds new vendors; another town does not mix in; erase stays erased', async () => {
   const s = await shop(); try {
-    const b = s.browser(); await b.call('POST', 'budget', { ...ask, categories: ['djs'] }); await s.settled(); await s.complete(b, 'budget', 2700, 'c@x.com'); const n = (await b.call('GET', 'plan')).body.plan.options.length
+    const b = s.browser(); await b.call('POST', 'budget', { ...ask, categories: ['djs', 'photographers'] }); await s.settled(); await s.complete(b, 'budget', 2700, 'c@x.com'); const n = (await b.call('GET', 'plan')).body.plan.options.length
     await b.call('POST', 'budget', { ...ask, categories: ['djs', 'caterers'] }); await b.call('POST', 'budget', { ...ask, town: 'Fairview', categories: ['photographers'] }); await s.settled()
     const p = (await b.call('GET', 'plan')).body; assert.equal(p.plan.options.length, n + data.caterers.length); assert.ok(estimateOf(p.plan, 'caterers').cents)
     const e = await b.call('POST', 'plan', { id: p.id, rev: p.rev, plan: p.plan, reset: true }); assert.equal(e.status, 200); const z = (await b.call('GET', 'plan')).body.plan; assert.equal(z.options.length, 0); assert.equal(z.town, '')

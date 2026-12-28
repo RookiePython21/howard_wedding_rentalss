@@ -9,6 +9,7 @@ import { sign } from './security.js'
 import { moveLead } from './leads.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
 import type { Offer } from '../../src/plan/build.js'
+import type { Wait } from '../../src/plan/gets.js'
 import { summarize, vendorCost, type BudgetResult, type Pick, type Summary, type Vendor } from '../../src/plan/budget.js'
 
 export interface BudgetDeps {
@@ -149,10 +150,10 @@ export async function budgetStatus(d: BudgetDeps, id: string, session: string | 
 }
 
 /** The numbers behind the offer: this browser's latest free budget, once it is done. */
-export interface Latest { status: string; id: string; summary: Summary | null; offer: Offer | null }
+export interface Latest { status: string; id: string; summary: Summary | null; offer: Offer | null; /** A search that is still running: what we already know about it. */ wait: Wait | null }
 export async function latestSummary(d: BudgetDeps, session: string): Promise<Latest | null> {
   const b = (await d.db.query(`select b.* from plan_sessions s join plan_budgets b on b.id=s.budget_id where s.id_hash=$1`, [session])).rows[0]
-  return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null, offer: offerOn(b) } : null
+  return b ? { id: b.id, status: b.status, summary: b.result ? summarize({ ...(b.result as BudgetResult), budgetCents: b.budget_cents === null ? null : Number(b.budget_cents) }) : null, offer: offerOn(b), wait: b.status === 'working' ? { town: b.town, guests: b.guests, budget: b.budget_cents === null ? null : Number(b.budget_cents), cats: b.categories as Pick[] } : null } : null
 }
 
 /** Every scheduled run: pick up anything left over, then forget old requests. */

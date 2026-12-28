@@ -1,17 +1,19 @@
 // The $27 offer, worked out from the couple's own free search. Anyone we can price sees it. If the total is over her number,
 // the gap is in the headline, before she pays.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api, ApiError, track } from './client'
 import { dollars, PICK_LABEL, span, verdict, type Pick, type Summary } from './budget'
 import { offerOf, type Offer } from './build'
 import { creditLine } from './catalog'
-import { GETS, say, sells } from './gets'
+import { EARLY, GETS, say, sayWait, sells, sellsEarly, type Wait } from './gets'
 import { sampleFound } from './samplePlan'
 import { BuyButton, NumberField, photo, usePlan } from './ui'
 import { Keep, PlanCard } from './wedding'
 
-export interface Latest { id: string | null; status: string; summary: Summary | null; offer: Offer | null }
+export interface Latest { id: string | null; status: string; summary: Summary | null; offer: Offer | null; wait?: Wait | null }
+/** What to say now: about her finished search, or the one still running. */
+const words = (o: Offer | null, w?: Wait | null) => (!o && w ? sayWait(w) : say(o))
 export const Gets = () => <ul className="gets">{GETS.map(([t]) => <li key={t}>{t}</li>)}</ul>
 
 /** Her number, guest count and what she will not give up. `auto` only asks what to keep and saves as she goes, for the wait. */
@@ -27,24 +29,29 @@ export function Wishes({ cats, budget, guests, keep: first, auto, onSaved, butto
 }
 
 /** The main button: buy once there is a priced wedding, otherwise the free step that comes first. Owners always get their plan. */
-export function MainCta({ o }: { o: Offer | null }) {
-  const { me } = usePlan()
+export function MainCta({ o, wait }: { o: Offer | null; wait?: Wait | null }) {
+  const { me } = usePlan(), { pathname } = useLocation(), text = words(o, wait).cta
   if (me.quotes.budget.owned || sells(o)) return <BuyButton tier="budget" />
-  return o?.state === 'nobudget' ? <a className="btn" href="#wishes">{say(o).cta}</a> : <Link className="btn" to="/plan/cost">{say(o).cta}</Link>
+  if (!o && sellsEarly(wait)) return <BuyButton tier="budget" say="Build my wedding" />
+  if (o?.state === 'nobudget') return <a className="btn" href="#wishes">{text}</a>
+  // On the free page itself a router link would do nothing, so load it again for an empty form.
+  return pathname === '/plan/cost' ? <a className="btn" href="/plan/cost">{text}</a> : <Link className="btn" to="/plan/cost">{text}</Link>
 }
-export const stickyFor = (o: Offer | null, owned: boolean): ReactNode => (owned ? null : sells(o) ? <a className="btn" href="#buy-budget">{say(o).cta}</a> : <MainCta o={o} />)
+export const stickyFor = (o: Offer | null, owned: boolean, wait?: Wait | null): ReactNode => (owned ? null : sells(o) || (!o && sellsEarly(wait)) ? <a className="btn" href="#buy-budget">{words(o, wait).cta}</a> : <MainCta o={o} wait={wait} />)
 
-export function OfferHero({ l, onSaved, children }: { l: Latest | null; onSaved: (l: Latest) => void; children?: ReactNode }) {
-  const { me } = usePlan(), o = l?.offer ?? null, s = say(o), q = me.quotes.budget, sample = useMemo(() => offerOf(sampleFound(), ['photographers']), []), sold = sells(o), asks = !q.owned && o?.state === 'nobudget'
+export const heroKey = (o: Offer | null, wait?: Wait | null) => (o ? `${o.state}:${o.total}` : wait ? 'wait' : 'none')
+export function OfferHero({ l, onSaved, eye, children }: { l: Latest | null; onSaved: (l: Latest) => void; /** Above the headline. */ eye?: ReactNode; children?: ReactNode }) {
+  const { me } = usePlan(), o = l?.offer ?? null, wait = o ? null : l?.wait ?? null, early = sellsEarly(wait), s = words(o, wait), q = me.quotes.budget, sample = useMemo(() => offerOf(sampleFound(), ['photographers']), []), sold = sells(o), asks = !q.owned && o?.state === 'nobudget'
   const cats = l?.summary?.rows.map((r) => r.category) ?? []
-  useEffect(() => { if (sold) track('offer_view', 'budget') }, [sold])
+  // `instant` is the offer during the search, `total` is the one with her own number on it.
+  useEffect(() => { if (sold || early) track('offer_view', 'budget', sold ? 'total' : 'instant') }, [sold, early])
   const form = o && <Wishes key={`${o.budget}:${o.guests}:${o.keep}`} cats={cats} budget={o.budget === null ? null : o.budget / 100} guests={o.guests} keep={o.keep} onSaved={onSaved} button={o.state === 'nobudget' ? 'Check my number, free' : undefined} />
-  const terms = q.owned ? 'You already own this.' : q.prior ? creditLine(q) : sold ? `One payment. No subscription.${o!.state === 'short' ? ' This total is over your number.' : ''}` : 'The check is free. You see your total before you pay.'
-  return <section className="hero photo offer" style={photo('reception')}><div key={o ? `${o.state}:${o.total}` : 'none'} className={`wrap cols h${o ? ' swapin' : ''}`}><div className="intro"><h1>{s.title[0]} <em>{s.title[1]}</em></h1><p className="lede">{s.text}</p>
+  const terms = q.owned ? 'You already own this.' : q.prior ? creditLine(q) : sold ? `One payment. No subscription.${o!.state === 'short' ? ' This total is over your number.' : ''}` : early ? `One payment. No subscription. ${EARLY}` : 'The check is free. You see your total before you pay.'
+  return <section className="hero photo offer" style={photo('reception')}><div key={heroKey(o, wait)} className={`wrap cols h${o || wait ? ' swapin' : ''}`}><div className="intro">{eye}<h1>{s.title[0]} <em>{s.title[1]}</em></h1><p className="lede">{s.text}</p>
       {asks ? <>{s.notes.length > 0 && <ul className="facts">{s.notes.map((x) => <li key={x}>{x}</li>)}</ul>}<div id="wishes" className="sheet">{form}</div><div id="main-cta" /></> : <>
-        {o?.state === 'thin' ? <ul className="facts">{s.notes.map((x) => <li key={x}>{x}</li>)}</ul> : <><p className="getshead">For $27, one time, you get:</p><Gets /></>}
-        <div id="main-cta" className="row"><MainCta o={o} /></div><p className="hint">{terms}</p></>}</div>
-    <div>{sold ? <><PlanCard o={o!} />{s.help && <p className="note" style={{ margin: '12px 0 0' }}>{s.help}</p>}{s.notes.filter((x) => !x.startsWith('That leaves')).map((x) => <p key={x} className="note" style={{ margin: '12px 0 0' }}>{x}</p>)}<details className="sheet tweak"><summary>Change my number, guests or what I’ll keep</summary>{form}</details></> : asks ? <div className="sheet"><h2 style={{ fontSize: 26 }}>Here’s what $27 gets you</h2><Gets /></div> : <PlanCard o={sample} sample />}{children}</div></div></section>
+        {o?.state === 'thin' ? <ul className="facts">{s.notes.map((x) => <li key={x}>{x}</li>)}</ul> : wait && !early ? null : <><p className="getshead">For $27, one time, you get:</p><Gets /></>}
+        <div id="main-cta" className="row"><MainCta o={o} wait={wait} /></div>{!(wait && !early) && <p className="hint">{terms}</p>}</>}</div>
+    <div>{sold ? <><PlanCard o={o!} />{s.help && <p className="note" style={{ margin: '12px 0 0' }}>{s.help}</p>}{s.notes.filter((x) => !x.startsWith('That leaves')).map((x) => <p key={x} className="note" style={{ margin: '12px 0 0' }}>{x}</p>)}<details className="sheet tweak"><summary>Change my number, guests or what I’ll keep</summary>{form}</details></> : asks ? <div className="sheet"><h2 style={{ fontSize: 26 }}>Here’s what $27 gets you</h2><Gets /></div> : wait ? <>{children}<div style={{ marginTop: 16 }}><PlanCard o={sample} sample /></div></> : <PlanCard o={sample} sample />}{!wait && children}</div></div></section>
 }
 
 /** What local vendors charge on average, against her own budget. */

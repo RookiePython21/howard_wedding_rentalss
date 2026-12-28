@@ -4,9 +4,10 @@ import type { Db, Q, Row } from './db.js'
 import { newId } from './security.js'
 import { enqueue } from './mail.js'
 import { linkOrder } from './leads.js'
+import { offerOn } from './workspaces.js'
 import { CURRENCY, highestTier, isTier, TIERS, type OwnedTier, type Tier } from '../../src/plan/catalog.js'
 
-export type StripeLike = Pick<Stripe, 'checkout' | 'webhooks' | 'charges'>
+export type StripeLike = Pick<Stripe, 'checkout' | 'webhooks' | 'charges' | 'refunds'>
 export interface Viewer { hash: string; customerId: string | null; email: string | null; attribution: Row }
 
 /** What this browser may open: its own paid orders, plus everything under an email it has proved.
@@ -61,7 +62,9 @@ export async function applySession(db: Db, stripe: StripeLike, c: Config, sessio
       [o.id, customerId, s.amount_total, tax, bt?.fee ?? null, pi?.id ?? null, s.livemode, dup ? `Duplicate: this email already owned ${before}` : o.review])
     await linkOrder(q, o.id)
     await q.query(`insert into plan_entitlements(order_id,customer_id,tier,status) values($1,$2,$3,'active') on conflict(order_id) do nothing`, [o.id, customerId, o.target])
-    await enqueue(q, { dedupe: `receipt:${o.id}`, template: 'receipt', to: email, customerId, orderId: o.id, payload: { tier: o.target, orderId: o.id, subtotalCents: o.subtotal_cents, taxCents: tax, paidCents: s.amount_total } })
+    // Bought while the free search was still running: the receipt says the vendors are on their way.
+    const waiting = o.early_budget ? (await q.query(`select 1 from plan_budgets where id=$1 and status='working'`, [o.early_budget])).rows.length > 0 : false
+    await enqueue(q, { dedupe: `receipt:${o.id}`, template: 'receipt', to: email, customerId, orderId: o.id, payload: { tier: o.target, orderId: o.id, subtotalCents: o.subtotal_cents, taxCents: tax, paidCents: s.amount_total, waiting } })
     await q.query(
       `insert into plan_events(dedupe,name,session_hash,order_id,sku,creative,value_cents,attribution) values($1,'payment_confirmed',$2,$3,$4,$5,$6,$7) on conflict do nothing`,
       [`paid:${o.id}`, o.session_hash, o.id, o.target, o.attribution?.utm_content ?? null, o.subtotal_cents, JSON.stringify(o.attribution ?? {})])
@@ -96,6 +99,32 @@ export async function applyCharge(db: Db, stripe: StripeLike, chargeId: string, 
       [`refund:${o.id}:${ch.amount_refunded}`, o.session_hash, o.id, o.target, o.attribution?.utm_content ?? null, -(ch.amount_refunded - o.refunded_cents), JSON.stringify(o.attribution ?? {})])
     return review ? 'review' : 'refunded'
   })
+}
+
+/** The $27 plan can be bought before the free search is done, with one promise: no plan we can price, no charge. This keeps it.
+ *  An order is settled once, when a search of theirs can be priced, or when it is refunded. Safe to run twice at the same time. */
+export const EARLY_HOURS = 24 // a search that is not done by then counts as one we could not build
+export async function refundUnbuilt(db: Db, stripe: StripeLike, c: Config): Promise<number> {
+  const orders = (await db.query(`select o.*, k.email, o.paid_at < now()-make_interval(hours=>$1) overdue from plan_orders o join plan_customers k on k.id=o.customer_id where o.status='paid' and o.early_budget is not null and o.early_done_at is null order by o.paid_at limit 20`, [EARLY_HOURS])).rows
+  let n = 0
+  for (const o of orders) {
+    const settle = (review: string | null = null) => db.query(`update plan_orders set early_done_at=now(), review=coalesce($2,review) where id=$1`, [o.id, review])
+    const tell = (why: string) => enqueue(db, { dedupe: `refundfail:${o.id}`, template: 'refundfail', to: c.alertEmail, orderId: o.id, payload: { order: o.id, why } })
+    const searches = (await db.query(`select * from plan_budgets where id=$1 or session_hash=$2 order by created_at`, [o.early_budget, o.session_hash])).rows
+    const done = searches.filter((b) => b.status === 'sent'), offers = done.map(offerOn)
+    if (offers.some((x) => x && x.state !== 'thin')) { await settle(); continue }
+    if (searches.some((b) => b.status === 'working') && !o.overdue) continue
+    // They already used this payment toward a bigger product, so a person has to work out the right amount.
+    if ((await db.query(`select 1 from plan_orders x where x.status='paid' and x.id<>$1 and x.prior=$2 and (x.customer_id=$3 or x.session_hash=$4)`, [o.id, o.target, o.customer_id, o.session_hash])).rows.length) { await settle('Could not build the plan, and a later upgrade used its credit: refund by hand'); await tell('They upgraded after buying, so please work out the refund by hand.'); continue }
+    try { await stripe.refunds.create({ payment_intent: o.payment_intent, metadata: { app: 'hwr_plan', plan_order_id: o.id, why: 'plan_not_built' } }, { idempotencyKey: `unbuilt:${o.id}` }) } catch (e) {
+      if ((e as { code?: string }).code !== 'charge_already_refunded') { console.error('plan refund: failed', o.id, String((e as Error).message).slice(0, 200)); await tell('Stripe did not accept the refund. We keep trying.'); continue }
+    }
+    await settle('Refunded automatically: we could not build the plan')
+    const town = (done.at(-1) ?? searches.at(-1))?.town ?? null
+    await enqueue(db, { dedupe: `refund:${o.id}`, template: 'refund', to: o.email, customerId: o.customer_id, orderId: o.id, payload: { cents: o.paid_cents, town, found: done.length > 0 } })
+    n++
+  }
+  return n
 }
 
 /** Catches anything a missed webhook left behind. */

@@ -148,7 +148,7 @@ async function runLane(name, fn) {
 const [box, host] = (process.env.TEST_MAIL ?? 'buyer@example.com').split('@')
 const mail = (k) => `${box}+${k}${Date.now()}@${host}`
 
-const only = process.env.LANES ?? 'ABCDEFG'
+const only = process.env.LANES ?? 'ABCDEFGH'
 await Promise.all([
   lane('A', async (t) => {
     const m = mail('a')
@@ -190,6 +190,17 @@ await Promise.all([
     const site = () => t.evaluate(async (s) => (await fetch(`/w/${s}`)).status, slug); ok(await site() === 200, 'the site opens for guests')
     const s = (await stripe.checkout.sessions.list({ limit: 30 })).data.find((x) => x.client_reference_id === id); await stripe.refunds.create({ payment_intent: s.payment_intent })
     let status = 0; for (let i = 0; i < 20 && status !== 404; i++) { await wait(1000); status = await site() } ok(status === 404, 'a full refund closes the site')
+  }),
+  // Bought during the free search, in a town where nobody posts a price for one big thing: the money goes back by itself.
+  lane('H', async (t) => {
+    const m = mail('h'); await t.setExtraHTTPHeaders({ 'x-real-ip': `lane-h-${Date.now()}` }); await t.goto(`${base}/plan/cost`, { waitUntil: 'load' }); await t.waitForSelector('.plan .test')
+    await t.type('#town', 'Nowhere'); await t.select('#state', 'KY'); await t.type('#guests input', '100'); await t.click('#spend .chip'); await t.type('#email', m)
+    await t.evaluate((ps) => document.querySelectorAll('.picks label').forEach((l) => ps.includes(l.innerText.trim()) && l.click()), (process.env.THIN ?? 'Officiant,Flowers').split(',')); await t.click('#build')
+    await t.waitForFunction(() => document.querySelector('#main-cta button')?.textContent.includes('Build my wedding')); await t.setExtraHTTPHeaders({}); await t.click('#main-cta button')
+    ok(await pay(t, '4242424242424242', m) === '$27.00', 'bought during the search: Stripe shows $27.00'); await until(async () => t.url().includes('/plan/order'), 40000, 'order page')
+    const id = new URL(t.url()).searchParams.get('order'); let status = ''; for (let i = 0; i < 25 && status !== 'refunded'; i++) { await wait(1000); status = await t.evaluate(async (o) => (await (await fetch(`/api/plan/order?order=${o}`)).json()).status, id) }
+    ok(status === 'refunded', `no plan we can price: refunded by itself (${status})`); const s = (await stripe.checkout.sessions.list({ limit: 30, expand: ['data.payment_intent.latest_charge'] })).data.find((x) => x.client_reference_id === id); ok(s?.payment_intent.latest_charge.refunded === true, 'Stripe shows the full refund')
+    ok(await t.evaluate(async () => (await fetch('/api/plan/plan')).status) === 401, 'and the plan is closed')
   }),
   lane('G', async (t) => { const m = mail('g'); await buy(t, 'budget', 2700, m, '$27 planner first'); await buy(t, 'website', 5200, m, 'planner to website'); await has(t, 'website', 'website by upgrade') }),
   // Needs a shop that can run free budgets (plan-dev.ts --budget demo).

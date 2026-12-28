@@ -94,6 +94,8 @@ create table if not exists plan_leads(
 create index if not exists plan_leads_session on plan_leads(session_hash);
 alter table plan_orders add column if not exists lead_id text;
 alter table plan_orders add column if not exists first_touch jsonb;
+alter table plan_orders add column if not exists early_budget text;
+alter table plan_orders add column if not exists early_done_at timestamptz;
 create table if not exists plan_ad_spend(
   day date not null, ad_id text not null, ad_name text, campaign text, creative text, spend_cents int not null, impressions int not null default 0, clicks int not null default 0,
   read_at timestamptz not null default now(), primary key(day, ad_id));

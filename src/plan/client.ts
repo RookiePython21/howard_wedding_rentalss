@@ -25,11 +25,25 @@ export function attribution(): Record<string, string> {
   write(L, 'hwr_plan_click', JSON.stringify({ at: Date.now(), a }))
   return a
 }
+/** On a first visit each request would get a session of its own, and the last cookie back wins. A search could then sit in
+ *  one session and the payment in another. So anything that can start a session goes one at a time. A stuck one holds the
+ *  rest up for 8 seconds at most. */
+let last: Promise<unknown> | null = null
+export function inTurn<T>(go: () => Promise<T>, maxWait = 8000): Promise<T> {
+  const before = last, mine = before ? Promise.race([before, new Promise((r) => setTimeout(r, maxWait))]).then(go) : go()
+  const done: Promise<unknown> = mine.then(() => undefined, () => undefined).then(() => { if (last === done) last = null })
+  last = done
+  return mine
+}
+/** Signed proof of the free search on screen. Checkout sends it, so the plan is always built from the search she saw. */
+export const keepSearch = (t: string) => write(S, 'hwr_plan_search', t)
+export const searchProof = () => read(S, 'hwr_plan_search')
 export const prerendering = () => (window as { __PRERENDER__?: boolean }).__PRERENDER__ === true
 export type EventName = 'landing_view' | 'report_start' | 'report_complete' | 'report_download' | 'sample_open' | 'offer_view' | 'upgrade_click'
 export function track(name: EventName, sku?: Tier, arm?: string) {
   if (prerendering() || (navigator.webdriver && !window.location.port)) return // our own build, and bots
-  void fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sku, variant: arm ?? activeArm(), route: window.location.pathname, attribution: attribution() }) }).catch(() => undefined)
+  const body = JSON.stringify({ name, sku, variant: arm ?? activeArm(), route: window.location.pathname, attribution: attribution() })
+  void inTurn(() => fetch('/api/plan/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body })).catch(() => undefined)
 }
 
 export interface SiteView { id: string; slug: string; url: string; rev: number; draft: SiteContent; live: SiteContent | null; published: boolean; locked: boolean; tell: boolean; expires: string; email: string; partner: string | null; households: Household[] }
@@ -39,7 +53,8 @@ export interface OrderInfo { order: string; status: string; tier: Tier; prior: O
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string, public data: any) { super(message) } } // eslint-disable-line @typescript-eslint/no-explicit-any
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   let r: Response
-  try { r = await fetch(`/api/plan/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) } catch { throw new ApiError(0, 'offline', 'We could not connect. Check your internet and try again.', null) }
+  const go = () => fetch(`/api/plan/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  try { r = await (body === undefined ? go() : inTurn(go)) } catch { throw new ApiError(0, 'offline', 'We could not connect. Check your internet and try again.', null) }
   const d = await r.json().catch(() => null)
   if (!r.ok || !d) throw new ApiError(r.status, d?.code ?? 'server', d?.message ?? 'Something went wrong on our side. Please try again.', d)
   return d as T

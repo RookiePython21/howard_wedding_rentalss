@@ -66,8 +66,9 @@ function Change({ w, set }: { w: Workspace; set: (w: Workspace) => void }) {
 }
 export const Keep = <T extends string>({ cats, keep, onKeep }: { cats: { id: T; label: string }[]; keep: T[]; onKeep: (k: T[]) => void }) => <fieldset><legend>What won’t you give up?</legend><div className="chips">{cats.map((c) => <button key={c.id} type="button" className="chip" aria-pressed={keep.includes(c.id)} onClick={() => onKeep(keep.includes(c.id) ? keep.filter((k) => k !== c.id) : [...keep, c.id])}>{c.label}</button>)}</div></fieldset>
 
-export function Wedding({ w, set, demo, more }: { w: Workspace; set: (w: Workspace) => void; demo?: boolean; more?: boolean }) {
+export function Wedding({ w, set, demo, more, waiting }: { w: Workspace; set: (w: Workspace) => void; demo?: boolean; more?: boolean; /** Their search is still running. */ waiting?: boolean }) {
   const t = totals(w), over = t.left !== null && t.left < 0, cats = active(w), asked = cats.filter((c) => w.options.some((o) => o.cat === c.id && w.edits[`asked-${o.id}`]?.done)).length, missing = t.missing.map((c) => (c.label === 'DJ' ? c.label : c.label.toLowerCase()))
+  if (!w.options.length && waiting) return <div className="card"><h2>We’re building your wedding now</h2><p>Your vendors show up here by themselves, usually in a few minutes. You can close this page. We’ll email you when it’s done.</p></div>
   if (!w.options.length) return <div className="card"><h2>We need your vendors first</h2><p>Run the free search with your town, your number and what you need. Then we build your wedding here.</p><Link className="btn" to="/plan/cost">Run the free search</Link></div>
   // Lower prices from the second search, or from quotes, are offered and never swapped in by themselves.
   const better = over && !demo ? buildWedding(w) : null, saves = better ? t.estimated - totals(better).estimated : 0

@@ -10,7 +10,7 @@ import { buildWedding, offerOf, pricedIn, withKeep, type Offer } from '../../src
 import { active, addResult, balance, bills, daysBetween, newWorkspace, parseWorkspace, type Workspace } from '../../src/plan/workspace.js'
 
 export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
-const WITH_PLAN = TIER_ORDER.filter(hasPlan)
+export const WITH_PLAN = TIER_ORDER.filter(hasPlan)
 
 /** A plan belongs to an order. The viewer sees it from the browser that paid, or after proving the email. Never by typing an address. */
 const find = async (q: Q, v: Viewer): Promise<Row | undefined> => (await q.query(
@@ -64,8 +64,29 @@ export async function openPlan(db: Db, v: Viewer, ents: Row[]): Promise<{ id: st
     if (!row) row = (await q.query(`insert into plan_workspaces(order_id,data) values($1,$2) returning *`, [order, JSON.stringify(plan)])).rows[0]
     else if (changed) row = (await q.query(`update plan_workspaces set data=$2, rev=rev+1, updated_at=now() where order_id=$1 returning *`, [order, JSON.stringify(plan)])).rows[0]
     const p = plan
-    return { id: order, rev: row!.rev, plan, waiting: asked.find((b) => b.status === 'working' && same(p, b))?.id ?? null, more }
+    return { id: order, rev: row!.rev, plan, waiting: asked.find((b) => b.status === 'working' && (same(p, b) || (!p.town && !p.options.length)))?.id ?? null, more }
   })
+}
+
+/** Paid $27 plans that still have no vendors picked. An erased plan does not count: they emptied that one themselves. */
+const UNBUILT = `select o.id, o.session_hash, o.paid_at, o.subtotal_cents, o.early_budget, o.early_done_at from plan_orders o join plan_entitlements e on e.order_id=o.id and e.status='active'
+  where o.status='paid' and o.target='budget' and o.paid_at > now()-interval '30 days'
+  and not exists(select 1 from plan_workspaces w join plan_orders p on p.id=w.order_id where (p.session_hash=o.session_hash or p.customer_id=o.customer_id) and jsonb_typeof(w.data->'built')='object')`
+/** Builds each paid plan without waiting for the buyer to open it, then tells the owner about any still blank after half an hour. */
+export async function buildPaid(db: Db, c: Config): Promise<{ built: number; blank: number; more: string[] }> {
+  const todo = (await db.query(`${UNBUILT} order by o.paid_at limit 50`)).rows, out = { built: 0, blank: 0, more: [] as string[] }
+  for (const o of todo) {
+    let why = 'No finished price search is attached to this order.'
+    try {
+      const p = await openPlan(db, { hash: o.session_hash, customerId: null, email: null, attribution: {} }, [{ tier: 'budget', order_id: o.id, session_hash: o.session_hash }])
+      if (p.plan.built) { out.built++; if (p.more) out.more.push(p.more); continue }
+    } catch (e) { why = 'Building the plan failed.'; console.error('plan build: failed', o.id, String((e as Error).message).slice(0, 200)) }
+    // Bought during the search: that has its own 24 hours, then an automatic refund.
+    if ((o.early_budget && !o.early_done_at) || Date.now() - new Date(o.paid_at).getTime() < 30 * 60_000) continue
+    out.blank++; console.error('plan build: PAID PLAN IS BLANK', o.id)
+    await enqueue(db, { dedupe: `blank:${o.id}`, template: 'blank', to: c.alertEmail, orderId: o.id, payload: { order: o.id, why } })
+  }
+  return out
 }
 
 /** Saves only over the copy the browser started from, so two devices cannot quietly undo each other. */

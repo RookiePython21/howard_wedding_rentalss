@@ -3,6 +3,7 @@ import Stripe from 'stripe'
 import { config } from '../../server/plan/config.js'
 import { migrate, type Db } from '../../server/plan/db.js'
 import { handle, type Deps } from '../../server/plan/handlers.js'
+import { sha } from '../../server/plan/security.js'
 import { buildReportPdf } from '../../src/plan/report.js'
 
 export async function pgliteDb(dir?: string): Promise<Db> {
@@ -78,7 +79,15 @@ export async function setup(env: Record<string, string> = {}) {
   }
   const hook = async (type: string, object: any, id?: string) => { const { payload, header } = stripe.signed(type, object, id); return browser().call('POST', 'webhook', payload, { 'stripe-signature': header }) }
   const complete = async (b: ReturnType<typeof browser>, tier: string, cents: number, email: string, extra: any = {}) => {
-    const r = await b.buy(tier, cents, undefined, extra); if (r.status !== 200) throw new Error(JSON.stringify(r.body))
+    let r = await b.buy(tier, cents, undefined, extra)
+    // The plan is only sold after a free search. Tests about something else get an empty one.
+    if (r.body?.code === 'search_first') {
+      const hash = sha(decodeURIComponent(b.cookie.split('=').slice(1).join('=')))
+      await db.query(`insert into plan_customers(id,email) values('cus_seed','seed@x.com') on conflict do nothing`)
+      await db.query(`insert into plan_budgets(id,customer_id,session_hash,town,state,guests,categories,status) values($1,'cus_seed',$2,'Testville','KY',100,'["djs"]','sent')`, [`bud_${Math.random().toString(36).slice(2)}`, hash])
+      r = await b.buy(tier, cents, undefined, extra)
+    }
+    if (r.status !== 200) throw new Error(JSON.stringify(r.body))
     const s = stripe.pay(r.body.url.split('/').pop(), email); const w = await hook('checkout.session.completed', s); return { s, w, order: s.client_reference_id as string }
   }
   return { db, stripe, deps, settled, browser, hook, complete }

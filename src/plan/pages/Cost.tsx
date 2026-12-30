@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Closing, DateInput, Dialog, Faq, NumberField, photo, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
 import { trackFreeBudget } from '../../services/analytics'
-import { api, ApiError, attribution, loadDraft, newDraft, prerendering, saveDraft, track } from '../client'
+import { api, ApiError, attribution, keepSearch, loadDraft, newDraft, prerendering, saveDraft, track } from '../client'
 import { cleanTown, dollars, PICKS, STATES, type Pick } from '../budget'
 import { EARLY, sells, sellsEarly, type Wait } from '../gets'
 import { heroKey, MainCta, Numbers, OfferHero, Relief, stickyFor, Wishes, type Latest } from '../offer'
@@ -102,8 +102,8 @@ function Intake({ onJob }: { onJob: (j: Job) => void }) {
     if (meant) { setAsk(true); return stop('', '#email') }
     setBusy(true)
     try {
-      const r = await api<{ id: string; total: number }>('budget', { town, state, guests, budget: Math.round(money), date: date || null, categories: picks, email, notice: NOTICE_VERSION, attribution: attribution() })
-      track('report_complete'); trackFreeBudget()
+      const r = await api<{ id: string; total: number; search: string }>('budget', { town, state, guests, budget: Math.round(money), date: date || null, categories: picks, email, notice: NOTICE_VERSION, attribution: attribution() })
+      keepSearch(r.search); track('report_complete'); trackFreeBudget()
       if (!loadDraft()) saveDraft({ ...newDraft({ guests, budgetCents: Math.round(money) * 100 }), date })
       onJob({ id: r.id, email: email.trim(), wait: { town: town.trim(), guests, budget: Math.round(money) * 100, cats: picks } }); return
     } catch (x) { setErr((x as ApiError).message) }

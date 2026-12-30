@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Closing, Faq, PurchaseBox, Shell, usePlan, useSticky } from '../ui'
-import { api } from '../client'
+import { api, keepSearch } from '../client'
 import { buildWedding, startPlan, withKeep } from '../build'
 import { GETS } from '../gets'
 import { heroKey, MainCta, OfferHero, Relief, stickyFor, type Latest } from '../offer'
@@ -20,7 +20,7 @@ const STEPS: [string, string][] = [
 ]
 export default function BudgetPlanner() {
   const [l, setL] = useState<Latest | null>(null), [note, setNote] = useState(''), [w, setW] = useState(sample), sticky = useSticky('#main-cta', <Sticky l={l} />, heroKey(l?.offer ?? null, l?.wait)), saved = useCallback((x: Latest) => setL(x), [])
-  useEffect(() => { const t = budgetToken(); (t ? api<Latest>('claim', { token: t }).catch((e) => { setNote(e.message); return api<Latest>('my-budget') }) : api<Latest>('my-budget')).then(setL).catch(() => undefined) }, [])
+  useEffect(() => { const t = budgetToken(); if (t) keepSearch(t); (t ? api<Latest>('claim', { token: t }).catch((e) => { setNote(e.message); return api<Latest>('my-budget') }) : api<Latest>('my-budget')).then(setL).catch(() => undefined) }, [])
   // The search may still be running when someone comes straight here.
   useEffect(() => { if (l?.status !== 'working' || !l.id) return; const t = setInterval(() => { void api<Latest>('my-budget').then(setL).catch(() => undefined) }, 10_000); return () => clearInterval(t) }, [l?.status, l?.id])
   const o = l?.offer ?? null, wait = l?.wait

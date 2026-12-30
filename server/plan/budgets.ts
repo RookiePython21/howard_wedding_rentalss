@@ -4,7 +4,7 @@ import type { Config } from './config.js'
 import type { Db, Q } from './db.js'
 import { drainMail, enqueue } from './mail.js'
 import type { FindVendors } from './vendors.js'
-import { budgetToken, listKey, offerOn } from './workspaces.js'
+import { budgetToken, listKey, offerOn, WITH_PLAN } from './workspaces.js'
 import { sign } from './security.js'
 import { moveLead } from './leads.js'
 import { NOTICE_VERSION } from '../../src/plan/notice.js'
@@ -75,7 +75,9 @@ type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-expl
 /** `b` is the budget row with its customer's email. */
 async function queueMail(q: Q, d: BudgetDeps, b: Row, result: BudgetResult): Promise<string> {
   const key = `budget:${b.id}`, tips = (await q.query(`select 1 from plan_consents where customer_id=$1 and withdrawn_at is null and text_version=$2`, [b.customer_id, NOTICE_VERSION])).rows.length > 0
-  await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), offer: offerOn({ ...b, result }), token: budgetToken(d.config, b.id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
+  // Someone who already owns the plan gets a link to it, not a pitch. Too few prices means a refund is coming, so that says neither.
+  const offer = offerOn({ ...b, result }), owned = offer?.state !== 'thin' && (await q.query(`select 1 from plan_entitlements e join plan_orders o on o.id=e.order_id where e.status='active' and e.tier=any($1) and (e.customer_id=$2 or o.session_hash=$3) limit 1`, [WITH_PLAN, b.customer_id, b.session_hash])).rows.length > 0
+  await enqueue(q, { dedupe: key, template: 'budget', to: b.email, customerId: b.customer_id, payload: { ...result, budgetCents: b.budget_cents === null ? null : Number(b.budget_cents), offer, owned, token: budgetToken(d.config, b.id), ...(tips ? { unsubscribe: sign({ k: 'unsub', c: b.customer_id, exp: Date.now() + 365 * 864e5 }, d.config.signingSecret) } : {}) } })
   return key
 }
 
@@ -158,9 +160,9 @@ export async function latestSummary(d: BudgetDeps, session: string): Promise<Lat
 
 /** Every scheduled run: pick up anything left over, then forget old requests. */
 export async function budgetUpkeep(d: BudgetDeps): Promise<string[]> {
-  // A buyer who has not opened their planner yet still needs these answers in it.
+  // A buyer's answers stay until they are in the plan, and until the second search is in too when there is one.
   await d.db.query(`delete from plan_budgets b where created_at < now()-interval '30 days' and not (created_at > now()-interval '1 year' and exists(select 1 from plan_orders o where o.session_hash=b.session_hash and o.paid_at is not null and o.target<>'venue')
-    and not exists(select 1 from plan_workspaces w join plan_orders o on o.id=w.order_id where o.session_hash=b.session_hash))`)
+    and not exists(select 1 from plan_workspaces w join plan_orders o on o.id=w.order_id where o.session_hash=b.session_hash and (not $1 or w.data->'imported' @> to_jsonb(b.id||'-more'))))`, [!!d.findVendors?.second])
   await d.db.query(`delete from plan_ai_spend where created_at < now()-interval '400 days'`)
   return (await d.db.query(`select id from plan_budgets where status='working' order by created_at limit 10`)).rows.map((r) => r.id)
 }

@@ -139,7 +139,7 @@ test('reminders: only when switched on, once per bill, none after a refund', asy
 test('a buyer who has not opened the plan yet keeps their free budget past 30 days', async () => {
   const s = await shop(); try {
     const b = s.browser(), other = s.browser(); await b.call('POST', 'budget', ask); await other.call('POST', 'budget', { ...ask, email: 'o@x.com' }); await s.settled(); await s.complete(b, 'budget', 2700, 'c@x.com')
-    await s.db.query(`update plan_budgets set created_at=now()-interval '40 days'`); await budgetUpkeep(s.deps); assert.equal((await s.db.query(`select 1 from plan_budgets`)).rows.length, 1)
+    await s.db.query(`update plan_budgets set created_at=now()-interval '40 days'`); s.deps.findVendors!.second = true; await budgetUpkeep(s.deps); assert.equal((await s.db.query(`select 1 from plan_budgets`)).rows.length, 1, 'kept until the second search is in'); s.deps.findVendors!.second = false
     assert.ok((await b.call('GET', 'plan')).body.plan.options.length > 5); await budgetUpkeep(s.deps); assert.equal((await s.db.query(`select 1 from plan_budgets`)).rows.length, 0)
   } finally { s.end() }
 })

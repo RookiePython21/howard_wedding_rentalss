@@ -4,7 +4,7 @@ import { SEO } from '../components/SEO'
 import { buyLabel, creditLine, hasPlan, includedTiers, quoteFor, TIERS, TIER_ORDER, usd, WEBSITE_REFUND, type Tier } from './catalog'
 import { GETS } from './gets'
 import { trackPlanCheckout } from '../services/analytics'
-import { api, ApiError, attribution, checkoutKey, prerendering, track, type Me } from './client'
+import { api, ApiError, attribution, checkoutKey, prerendering, searchProof, track, type Me } from './client'
 import './plan.css'
 
 /** Until the server answers. Change this when the products on sale change. */
@@ -48,7 +48,7 @@ export function Shell({ title, description, noindex, sticky, children }: { title
 }
 
 export function BuyButton({ tier, alt, say }: { tier: Tier; alt?: boolean; /** Words for the button in place of the usual ones. The price is added. */ say?: string }) {
-  const { me, ready, failed, refresh } = usePlan(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const go = useNavigate(); const q = me.quotes[tier]
+  const { me, ready, failed, refresh } = usePlan(); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''), [first, setFirst] = useState(false); const go = useNavigate(); const q = me.quotes[tier]
   const { pathname } = useLocation()
   const [early, setEarly] = useState(false) // tapped before the price loaded: carry on once it has, unless a credit changed it
   useEffect(() => { if (!early || !ready) return; setEarly(false); if (me.checkoutEnabled && !failed && !q.owned && !q.prior) void buy() }, [early, ready]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,15 +56,15 @@ export function BuyButton({ tier, alt, say }: { tier: Tier; alt?: boolean; /** W
   if (ready && failed) return <p className="note">We could not load your price. <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => void refresh()}>Try again</button></p>
   if (ready && !me.forSale.includes(tier)) return <p className="note">This is not on sale right now. <Link to="/plan/budget-planner">See the $27 wedding plan</Link></p>
   if (ready && !me.checkoutEnabled) return <p className="note"><strong>Not on sale yet.</strong> The free budget is open now. <Link to="/plan/cost">Get your free budget</Link></p>
-  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : say ? `${say} · ${usd(q.dueCents)}` : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}</p></div>
+  return <div><button className={`btn${alt ? ' alt' : ''}`} disabled={busy || early || prerendering()} onClick={() => (ready ? void buy() : setEarly(true))}>{busy || early ? 'Opening checkout…' : say ? `${say} · ${usd(q.dueCents)}` : buyLabel(q)}</button><p role="alert" className="err" style={{ margin: err ? '10px 0 0' : 0 }}>{err}{first && <> <a href="/plan/cost">Run the free check</a></>}</p></div>
   async function buy() {
-    setBusy(true); setErr(''); if (q.prior) track('upgrade_click', tier)
-    const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution() })
+    setBusy(true); setErr(''); setFirst(false); if (q.prior) track('upgrade_click', tier)
+    const send = (fresh: boolean) => api<{ url: string }>('checkout', { tier, expectedCents: q.dueCents, idempotencyKey: checkoutKey(tier, q.dueCents, fresh), returnPath: pathname, attribution: attribution(), search: searchProof() })
     try {
       const r = await send(false).catch((e) => { if (e instanceof ApiError && e.code === 'key_reused') return send(true); throw e })
       if (r.url.startsWith('/')) { checkoutKey(tier, q.dueCents, true); go(r.url) } else { if (!me.testMode) trackPlanCheckout(tier, q.dueCents); window.location.assign(r.url) }
       return
-    } catch (e) { const x = e as ApiError; if (x.code === 'payment_pending') { go(`/plan/order?order=${x.data.order}`); return } if (x.code === 'price_changed' || x.code === 'already_owned') await refresh(); setErr(x.message) }
+    } catch (e) { const x = e as ApiError; if (x.code === 'payment_pending') { go(`/plan/order?order=${x.data.order}`); return } if (x.code === 'price_changed' || x.code === 'already_owned') await refresh(); setFirst(x.code === 'search_first'); setErr(x.message) }
     setBusy(false)
   }
 }

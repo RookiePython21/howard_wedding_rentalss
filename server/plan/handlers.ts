@@ -13,7 +13,7 @@ import { syncAdSpend } from './adspend.js'
 import { CURRENCY, hasPlan, includedTiers, isTier, quoteFor, TIERS, WEBSITE_REFUND, type Tier } from '../../src/plan/catalog.js'
 export type { Deps } from './http.js'
 import { cleanTown, isPick, STATES } from '../../src/plan/budget.js'
-import { offerOn, openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
+import { budgetToken, buildPaid, offerOn, openPlan, queueReminders, readBudgetToken, savePlan } from './workspaces.js'
 import { hostedUntil } from '../../src/plan/site.js'
 import { guestPage, queueSiteMail, SITE_GET, SITE_POST } from './sites.js'
 import { cleanDate, longDate, newWorkspace, parseWorkspace } from '../../src/plan/workspace.js'
@@ -96,7 +96,12 @@ async function checkout(x: Ctx) {
   const returnPath = safePath(b.returnPath, TIERS[target].route)
 
   // The $27 plan may be bought while the free search runs. Once we know we cannot price it, it is not for sale.
-  const search = target === 'budget' ? (await x.db.query(`select b.* from plan_sessions s join plan_budgets b on b.id=s.budget_id where s.id_hash=$1`, [v!.hash])).rows[0] : null, early = search?.status === 'working'
+  // The search on her screen may have been opened in another session, so the page sends signed proof of it.
+  const proof = target === 'budget' ? readBudgetToken(x.config, b.search) : null
+  if (proof) await x.db.query(`update plan_sessions set budget_id=$2 where id_hash=$1 and not exists(select 1 from plan_budgets where id=plan_sessions.budget_id) and exists(select 1 from plan_budgets where id=$2)`, [v!.hash, proof])
+  const search = target === 'budget' ? (await x.db.query(`select b.* from plan_budgets b left join plan_sessions s on s.budget_id=b.id and s.id_hash=$1 where s.id_hash is not null or b.session_hash=$1 or ($2::text is not null and b.customer_id=$2) order by s.id_hash is null, b.created_at desc limit 1`, [v!.hash, v!.customerId])).rows[0] : null, early = search?.status === 'working'
+  // The plan is built from the search. Without one it would open blank, so we do not take the money.
+  if (target === 'budget' && !search) { const r = fail(409, 'search_first', 'Run the free price check first, so your plan opens with your vendors in it. You have not been charged.'); for (const [k, val] of Object.entries(headers)) r.headers.set(k, val); return r }
   if (search && offerOn(search)?.state === 'thin') return fail(409, 'too_few', `Too few vendors near ${search.town} post their prices, so we can’t build your plan. You have not been charged.`)
 
   type Out = { res: Response } | { o: any; expire: string[] } // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -238,7 +243,19 @@ const optedOut = (x: Ctx) => x.req.headers.get('sec-gpc') === '1' || x.req.heade
 const budgetsOpen = (x: Ctx) => !!(x.findVendors && x.config.budgetDailyUsd > 0 && x.config.mailKey && x.config.mailFrom)
 const startBudget = (x: Ctx, id: string) => x.background(runBudget(x, id).catch((e) => console.error('plan budget: run failed', String((e as Error).message).slice(0, 200))).then(() => keepPromise(x)))
 /** Refunds anyone who paid before their search ended and turned out to be in a town we cannot price. */
-const keepPromise = async (x: Ctx) => { try { if (await refundUnbuilt(x.db, x.stripe, x.config)) await drainMail(x.db, x.config, 5) } catch (e) { console.error('plan refund: check failed', String((e as Error).message).slice(0, 200)) } }
+const keepPromise = async (x: Ctx) => {
+  try { if (await refundUnbuilt(x.db, x.stripe, x.config)) await drainMail(x.db, x.config, 5) } catch (e) { console.error('plan refund: check failed', String((e as Error).message).slice(0, 200)) }
+  await deliver(x)
+}
+/** Fills every paid plan and starts its second search, whether or not the buyer has opened it. */
+async function deliver(x: Ctx) {
+  try {
+    const { more, ...r } = await buildPaid(x.db, x.config)
+    for (const id of more) secondSearch(x, id)
+    return r
+  } catch (e) { console.error('plan build: check failed', String((e as Error).message).slice(0, 200)); return null }
+}
+const secondSearch = (x: Ctx, id: string) => { if (x.findVendors?.second && x.config.budgetDailyUsd > 0) x.background((async () => { if (!(await limited(x.db, 'more-kick', id, 1, 60))) await runMore(x, id) })().catch((e) => console.error('plan: second search failed', String((e as Error).message).slice(0, 200)))) }
 
 /** Free town budget. Answers at once; the search runs on and the budget goes out by email. */
 async function budget(x: Ctx) {
@@ -266,7 +283,7 @@ async function budget(x: Ctx) {
   await saveLead(x.db, { customerId, session: v!.hash, how: 'budget', clicked: b.attribution, optedOut: optedOut(x) })
   await x.db.query(`insert into plan_events(name,session_hash) values('requested_budget',$1)`, [v!.hash])
   startBudget(x, id)
-  return json({ id, total: categories.length }, 200, headers)
+  return json({ id, total: categories.length, search: budgetToken(x.config, id) }, 200, headers)
 }
 /** "Wrong email? Change it": only from the browser that asked, and only for a day. */
 async function budgetEmail(x: Ctx) {
@@ -326,7 +343,7 @@ async function plan(x: Ctx) {
   const p = await openPlan(x.db, o.v, o.ents)
   if (p.waiting && x.findVendors && (await budgetStatus(x, p.waiting, null))?.idle) await nudge(x, p.waiting)
   const more = !!p.more && !!x.findVendors?.second && x.config.budgetDailyUsd > 0
-  if (more && !(await limited(x.db, 'more-kick', p.more!, 1, 60))) x.background(runMore(x, p.more!).catch((e) => console.error('plan: second search failed', String((e as Error).message).slice(0, 200))))
+  if (more) secondSearch(x, p.more!)
   return json({ ...p, more })
 }
 async function save(x: Ctx) {
@@ -418,6 +435,7 @@ async function runJobs(x: Ctx) {
   const reminders = await queueReminders(x.db)
   const queued = await queueFollowups(x.db, x.config) + await queueEraseNotices(x.db, x.config) + await queueSiteMail(x.db)
   const late = await alertLate(x), refunded = await refundUnbuilt(x.db, x.stripe, x.config)
+  const plans = await deliver(x)
   const mail = await drainMail(x.db, x.config, 20, undefined, (m) => maySend(x.db, x.config, m))
   for (const id of await budgetUpkeep(x)) startBudget(x, id)
   await x.db.query(`update plan_mail set payload=null, to_email=null, status=case when status='sent' then status else 'failed' end where template in ('report','budget','reminder','late','erase','replies','hosting','partner') and created_at < now() - make_interval(days=>$1)`, [x.config.retentionDays])
@@ -425,7 +443,7 @@ async function runJobs(x: Ctx) {
   await x.db.query(`delete from plan_rate_limits where resets_at < now()`)
   // Meta being down must not hold up anything above. The dashboard shows when spend was last read.
   const spend = x.config.metaAdsToken && !(await limited(x.db, 'ad-spend', 'all', 1, 3 * 3600)) ? await syncAdSpend(x.db, x.config).catch((e) => { console.error('plan ad spend: not read', String((e as Error).message).slice(0, 200)); return null }) : null
-  return { reconciled, reminders, queued, late, refunded, mail, spend }
+  return { reconciled, reminders, queued, late, refunded, plans, mail, spend }
 }
 
 async function admin(x: Ctx) {

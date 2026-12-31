@@ -25,7 +25,7 @@ export function budgetEmail(p: BudgetMail, origin: string, support: string): { s
   const versus = v.kind === 'over' ? `Your budget is ${own}. The average here is about ${dollars(v.by)} more than that.` : v.kind === 'unknown' ? '' : `Your budget is ${own}. The average here leaves about ${dollars(v.by)} for everything else.`
   const next = p.owned ? `${origin}/plan/my-plan` : `${origin}/plan/budget-planner${p.token ? `#b=${p.token}` : ''}`
   const mine: ReturnType<typeof say> = p.owned ? { title: ['Your wedding plan', 'is already yours.'], text: 'There is nothing to buy. Open your plan to see your vendors and choose who to book.', notes: [], cta: 'Open my wedding plan' } : say(p.offer ?? null), title = mine.title, sold = !p.owned && sells(p.offer)
-  const offer = `${mine.text} ${mine.help ? `${mine.help} ` : ''}${mine.notes.join(' ')}${sold ? ' See which vendor we picked for each thing, with backups, a second search for lower prices, and an email to each one, already written.' : ''}`.trim()
+  const offer = `${mine.text} ${mine.help ? `${mine.help} ` : ''}${mine.notes.join(' ')}${sold ? ' See the vendors we suggest and choose the ones you like. You also get backups, a second search for lower prices, and an email to each vendor, already written.' : ''}`.trim()
   const subject = any ? `Your ${p.town} wedding budget: ${span(total)}` : `Your ${p.town} wedding vendor list`
   const foot = `We found these vendors with an AI search and checked them against each vendor's own site. No one paid to be on this list, and we have not worked with every vendor here, so read reviews and ask for a contract. See something wrong? Reply and we will fix it.`
 

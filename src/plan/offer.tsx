@@ -23,7 +23,7 @@ const HARD: [string, string, string, string][] = [
   ['60%', 'say their top stress is making a real budget match what they see online.', 'Zola survey, 2026', 'https://www.zola.com/expert-advice/the-first-look-report-2026'],
 ]
 const SWAPS: [string, string][] = [
-  ['Search for vendors one website at a time', 'One picked for each thing you need'],
+  ['Search for vendors one website at a time', 'Local options to choose from, already found'],
   ['Call and email just to learn a price', 'Posted prices and phone numbers in one place'],
   ['Redo the math every time a price changes', 'The total updates by itself'],
   ['Start over when someone is booked', 'Swap in a backup with one tap'],
@@ -35,7 +35,7 @@ export function Relief({ things = 7 }: { things?: number }) {
   return <section id="relief"><div className="wrap"><h2>This should be the happy part</h2><p>You’re engaged. Then come the searching, the calls and the math. We can take a lot of that off you.</p>
     <table className="relief"><thead><tr><th scope="col">On your own</th><th scope="col">With your $27 plan</th></tr></thead><tbody>{SWAPS.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}
       <tr className="sum"><td>{k.time[0].toUpperCase() + k.time.slice(1)} of checking</td><td>Usually under 5 minutes</td></tr></tbody></table>
-    <p className="hint">We list up to five vendors for each thing. For {things} things, that’s up to {k.vendors}. We guessed 10 minutes for each one. Your free list shows who we found. The $27 plan picks from them to fit your number, lines up backups and writes your emails. You still send them, meet the vendors and choose who to book.</p>
+    <p className="hint">We list up to five vendors for each thing. For {things} things, that’s up to {k.vendors}. We guessed 10 minutes for each one. Your free list shows who we found. The $27 plan suggests a mix to fit your number, lines up backups and writes your emails. You send them, meet the vendors and choose who to book.</p>
     <ul className="hard">{HARD.map(([n, t, by, url]) => <li key={n}><strong>{n}</strong><span>{t}</span><a className="hint" href={url} target="_blank" rel="noreferrer">{by}</a></li>)}</ul></div></section>
 }
 
